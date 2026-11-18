@@ -32,7 +32,13 @@ if ($DeviceId) {
 
 Write-Host "Using backend: $apiUrl/api"
 Write-Host 'The phone and PC must remain on the same Wi-Fi network.'
-& flutter @flutterArgs
-if ($LASTEXITCODE -ne 0) {
-    throw "flutter run failed with exit code $LASTEXITCODE."
+Push-Location $PSScriptRoot
+try {
+    & flutter @flutterArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "flutter run failed with exit code $LASTEXITCODE."
+    }
+}
+finally {
+    Pop-Location
 }
