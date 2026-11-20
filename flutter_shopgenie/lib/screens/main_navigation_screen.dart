@@ -3,12 +3,12 @@ import '../models/smart_bag_item.dart';
 import '../models/store_item.dart';
 import '../models/user_role.dart';
 import '../widgets/custom_bottom_nav_bar.dart';
+import 'ai_scan_screen.dart';
 import 'bag_screen.dart';
 import 'feed_screen.dart';
 import 'home_screen.dart';
 import 'map_screen.dart';
 import 'profile_screen.dart';
-import 'scan_screen.dart';
 import 'shop_detail_screen.dart';
 import 'search_screen.dart';
 
@@ -260,11 +260,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         break;
 
       case 2:
-        bodyContent = ScanScreen(
+        bodyContent = AiScanScreen(
           onProductScanned: _onAddToCart,
           onGoToBag: () {
             setState(() {
               _currentTab = 4; // Smart Bag
+            });
+          },
+          onOpenShop: (store) {
+            setState(() {
+              _selectedStore = store;
             });
           },
         );
