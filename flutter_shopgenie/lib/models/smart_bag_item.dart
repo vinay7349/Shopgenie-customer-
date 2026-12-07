@@ -3,6 +3,7 @@ import 'product.dart';
 class SmartBagItem {
   final String id;
   final String storeId;
+  final String storeName;
   final String name;
   final String brand;
   final String category;
@@ -16,6 +17,7 @@ class SmartBagItem {
   SmartBagItem({
     required this.id,
     this.storeId = '1',
+    this.storeName = '',
     required this.name,
     this.brand = '',
     this.category = '',
@@ -31,6 +33,7 @@ class SmartBagItem {
     return SmartBagItem(
       id: product.id,
       storeId: product.storeId,
+      storeName: product.storeName,
       name: product.name,
       brand: product.brand,
       category: product.category,

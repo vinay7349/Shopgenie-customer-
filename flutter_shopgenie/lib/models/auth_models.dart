@@ -4,12 +4,18 @@ class AuthUser {
   final String username;
   final String email;
   final String role;
+  final String fullName;
+  final String phoneNumber;
+  final bool profileEditable;
 
   const AuthUser({
     required this.id,
     required this.username,
     required this.email,
     required this.role,
+    this.fullName = '',
+    this.phoneNumber = '',
+    this.profileEditable = true,
   });
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
@@ -36,6 +42,9 @@ class AuthUser {
       username: username,
       email: email,
       role: role,
+      fullName: json['full_name'] as String? ?? '',
+      phoneNumber: json['phone_number'] as String? ?? '',
+      profileEditable: json['profile_editable'] as bool? ?? true,
     );
   }
 
@@ -60,7 +69,8 @@ class AuthUser {
   int get hashCode => Object.hash(id, username, email, role);
 
   @override
-  String toString() => 'AuthUser(id: $id, username: $username, email: $email, role: $role)';
+  String toString() =>
+      'AuthUser(id: $id, username: $username, email: $email, role: $role)';
 }
 
 /// JWT token pair returned by the backend.

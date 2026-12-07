@@ -8,7 +8,22 @@ class TokenStorage {
   static const String _accessTokenKey = 'auth_access_token';
   static const String _refreshTokenKey = 'auth_refresh_token';
 
+  static const _customerTokenKey = 'shopgenie_customer_session';
   final FlutterSecureStorage _storage;
+
+  Future<String?> getCustomerToken() => _storage.read(key: _customerTokenKey);
+  Future<void> saveCustomerToken(String token) =>
+      _storage.write(key: _customerTokenKey, value: token);
+  Future<void> clearCustomerToken() => _storage.delete(key: _customerTokenKey);
+
+  Future<void> saveCustomerOAuthValue(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  Future<String?> takeCustomerOAuthValue(String key) async {
+    final value = await _storage.read(key: key);
+    await _storage.delete(key: key);
+    return value;
+  }
 
   TokenStorage({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
@@ -41,8 +56,10 @@ class TokenStorage {
   Future<bool> hasTokens() async {
     final access = await getAccessToken();
     final refresh = await getRefreshToken();
-    return access != null && access.isNotEmpty &&
-        refresh != null && refresh.isNotEmpty;
+    return access != null &&
+        access.isNotEmpty &&
+        refresh != null &&
+        refresh.isNotEmpty;
   }
 
   /// Clears both tokens (used during logout).

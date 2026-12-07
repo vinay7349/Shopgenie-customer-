@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/shopgenie_logo.dart';
 import '../models/onboarding_step.dart';
 import '../theme/app_colors.dart';
 
@@ -51,7 +52,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  const Row(children: [
+                    ShopGenieLogo(size: 32),
+                    SizedBox(width: 6),
+                    Text(
                     'ShopGenie',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
@@ -59,6 +63,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       color: AppColors.genieTeal,
                     ),
                   ),
+                  ]),
                   if (!isLast)
                     TextButton(
                       onPressed: widget.onFinished,

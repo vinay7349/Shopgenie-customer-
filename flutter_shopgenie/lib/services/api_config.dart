@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Central API configuration for ShopGenie Customer app.
 ///
@@ -22,9 +22,13 @@ class ApiConfig {
   // Android emulator development host (maps to host machine's localhost).
   static const String _configuredHost = String.fromEnvironment(
     'BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
+    defaultValue: '',
   );
-  static final String devBaseUrl = _normalizeApiBase(_configuredHost);
+  static final String devBaseUrl = _normalizeApiBase(
+    _configuredHost.isNotEmpty
+        ? _configuredHost
+        : (kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000'),
+  );
 
   // Production HTTPS endpoint (replace with real host before release).
   static const String prodBaseUrl = String.fromEnvironment(
@@ -57,7 +61,6 @@ class ApiConfig {
   static String get baseUrl {
     if (overrideBaseUrl != null) return overrideBaseUrl!;
     if (useProduction) return prodBaseUrl;
-    if (Platform.isAndroid) return devBaseUrl;
     return devBaseUrl;
   }
 

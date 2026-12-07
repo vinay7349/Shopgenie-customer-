@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/shopgenie_logo.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_colors.dart';
@@ -155,7 +156,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
 
                 // Logo
-                const GenieLampLogo(size: 80),
+                const ShopGenieLogo(size: 80),
                 const SizedBox(height: 24),
 
                 // Title
@@ -493,35 +494,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class GenieLampLogo extends StatelessWidget {
-  final double size;
-
-  const GenieLampLogo({super.key, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.25),
-        gradient: RadialGradient(
-          colors: [
-            AppColors.genieTeal.withValues(alpha: 0.3),
-            AppColors.sparkAmber.withValues(alpha: 0.1),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: Icon(
-        Icons.auto_awesome_rounded,
-        size: size * 0.55,
-        color: AppColors.genieTeal,
       ),
     );
   }

@@ -63,14 +63,20 @@ class SmartBagCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (item.storeName.isNotEmpty)
+                  Text(item.storeName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall),
                 const SizedBox(height: 3),
                 Row(
                   children: [
                     Text(
-                      '₹${item.price.toStringAsFixed(0)} each',
+                      '₹${item.price.toStringAsFixed(2)} each',
                       style: TextStyle(
                         fontSize: 11,
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                        color:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
                     if (item.brand.isNotEmpty) ...[
@@ -79,7 +85,8 @@ class SmartBagCard extends StatelessWidget {
                         '· ${item.brand}',
                         style: TextStyle(
                           fontSize: 10,
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.4),
                         ),
                       ),
                     ],
@@ -93,7 +100,7 @@ class SmartBagCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Text(
-              '₹${item.totalPrice.toStringAsFixed(0)}',
+              '₹${item.totalPrice.toStringAsFixed(2)}',
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
@@ -105,7 +112,9 @@ class SmartBagCard extends StatelessWidget {
           // Stepper (+ / -)
           Container(
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurfaceVariant : const Color(0xFFF1F5F9),
+              color: isDark
+                  ? AppColors.darkSurfaceVariant
+                  : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -113,7 +122,8 @@ class SmartBagCard extends StatelessWidget {
                 IconButton(
                   icon: const Icon(Icons.remove_rounded, size: 16),
                   onPressed: onDecrement,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  constraints:
+                      const BoxConstraints(minWidth: 32, minHeight: 32),
                   padding: EdgeInsets.zero,
                 ),
                 Text(
@@ -126,7 +136,8 @@ class SmartBagCard extends StatelessWidget {
                 IconButton(
                   icon: const Icon(Icons.add_rounded, size: 16),
                   onPressed: onIncrement,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  constraints:
+                      const BoxConstraints(minWidth: 32, minHeight: 32),
                   padding: EdgeInsets.zero,
                 ),
               ],

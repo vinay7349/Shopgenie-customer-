@@ -14,6 +14,7 @@ class MapScreen extends StatefulWidget {
   final Function(StoreItem) onSelectStore;
   final VoidCallback onOpenScanner;
   final LocationService locationService;
+  final DeviceLocation? preferredLocation;
   final Future<List<StoreItem>> Function()? loadShops;
 
   const MapScreen({
@@ -23,6 +24,7 @@ class MapScreen extends StatefulWidget {
     required this.onOpenScanner,
     this.locationService = const GeolocatorLocationService(),
     this.loadShops,
+    this.preferredLocation,
   });
 
   @override
@@ -74,6 +76,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _deviceLocation = widget.preferredLocation;
     final cachedShops = _cachedShops;
     final cachedAt = _shopsCachedAt;
     if (cachedShops != null && cachedAt != null) {
@@ -86,9 +89,18 @@ class _MapScreenState extends State<MapScreen> {
     } else {
       _loadShops();
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _showLocationRationale();
-    });
+  }
+
+  @override
+  void didUpdateWidget(covariant MapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.preferredLocation != widget.preferredLocation) {
+      _deviceLocation = widget.preferredLocation;
+      if (_deviceLocation != null && _isMapReady) {
+        _mapController.move(
+            LatLng(_deviceLocation!.latitude, _deviceLocation!.longitude), 13);
+      }
+    }
   }
 
   @override
@@ -128,13 +140,6 @@ class _MapScreenState extends State<MapScreen> {
         _isLoadingShops = false;
         _isShowingCachedShops = _shops.isNotEmpty;
       });
-    }
-  }
-
-  Future<void> _showLocationRationale() async {
-    final shouldContinue = await _confirmLocationUse();
-    if (shouldContinue && mounted) {
-      await _requestLocation();
     }
   }
 

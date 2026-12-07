@@ -47,7 +47,10 @@ class ProductItem {
     final category = json['category']?.toString() ?? '';
     final size = json['size']?.toString() ?? '';
     final unit = json['unit']?.toString() ?? 'PIECE';
-    final rawImageUrl = json['image_url']?.toString().trim();
+    final display = json['display_image_url']?.toString().trim();
+    final rawImageUrl = display != null && display.isNotEmpty
+        ? display
+        : json['image_url']?.toString().trim();
     final description = json['description']?.toString() ?? '';
 
     if (id == null || id.isEmpty || name == null || name.isEmpty) {

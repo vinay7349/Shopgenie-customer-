@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,11 +7,11 @@ import 'screens/main_navigation_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
-import 'screens/register_screen.dart';
 import 'theme/app_theme.dart';
 import 'providers/auth_provider.dart';
 import 'services/auth_api_service.dart';
 import 'services/token_storage.dart';
+import 'services/customer_api.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,7 +36,16 @@ Future<void> main() async {
   );
 
   // Initialize auth state
-  await authProvider.initialize();
+  final nativeLink = !kIsWeb
+      ? Uri.tryParse(
+          WidgetsBinding.instance.platformDispatcher.defaultRouteName)
+      : null;
+  await authProvider.initializeCustomer(
+    callback:
+        nativeLink != null && CustomerApi.acceptsAndroidCallback(nativeLink)
+            ? nativeLink
+            : null,
+  );
 
   runApp(
     MultiProvider(
@@ -49,7 +59,7 @@ Future<void> main() async {
   );
 }
 
-enum AppFlowState { splash, onboarding, login, register, main }
+enum AppFlowState { splash, onboarding, login, main }
 
 class ShopGenieApp extends StatefulWidget {
   final ThemeMode initialThemeMode;
@@ -67,15 +77,46 @@ class ShopGenieApp extends StatefulWidget {
   State<ShopGenieApp> createState() => _ShopGenieAppState();
 }
 
-class _ShopGenieAppState extends State<ShopGenieApp> {
+class _ShopGenieAppState extends State<ShopGenieApp>
+    with WidgetsBindingObserver {
   AppFlowState _flowState = AppFlowState.splash;
   late ThemeMode _themeMode;
-  RegisterMode? _registerMode;
+  int _sessionVersion = 0;
+  bool _completingCallback = false;
 
   @override
   void initState() {
     super.initState();
     _themeMode = widget.initialThemeMode;
+    if (!kIsWeb) WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    if (!kIsWeb) WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(
+      RouteInformation routeInformation) async {
+    final callback = routeInformation.uri;
+    if (!CustomerApi.acceptsAndroidCallback(callback)) return false;
+    if (_completingCallback) return true;
+    _completingCallback = true;
+    final auth = context.read<AuthProvider>();
+    try {
+      await auth.initializeCustomer(callback: callback);
+      if (mounted)
+        setState(() {
+          _sessionVersion++;
+          _flowState =
+              auth.isAuthenticated ? AppFlowState.main : AppFlowState.login;
+        });
+    } finally {
+      _completingCallback = false;
+    }
+    return true;
   }
 
   Future<void> _setThemeMode(ThemeMode mode) async {
@@ -93,12 +134,6 @@ class _ShopGenieAppState extends State<ShopGenieApp> {
     });
   }
 
-  void _onRegisterSuccess() {
-    setState(() {
-      _flowState = AppFlowState.main;
-    });
-  }
-
   void _enterDashboard() {
     setState(() {
       _flowState = AppFlowState.main;
@@ -111,13 +146,6 @@ class _ShopGenieAppState extends State<ShopGenieApp> {
     });
   }
 
-  void _goToRegister(RegisterMode mode) {
-    setState(() {
-      _registerMode = mode;
-      _flowState = AppFlowState.register;
-    });
-  }
-
   void _goToOnboarding() {
     setState(() {
       _flowState = AppFlowState.onboarding;
@@ -127,19 +155,17 @@ class _ShopGenieAppState extends State<ShopGenieApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ShopGenie',
+      title: 'ShopGenie Customer',
+      initialRoute: '/',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: _themeMode,
       home: PopScope(
-        canPop: _flowState != AppFlowState.login &&
-            _flowState != AppFlowState.register,
+        canPop: _flowState != AppFlowState.login,
         onPopInvokedWithResult: (didPop, result) {
           if (didPop) return;
-          if (_flowState == AppFlowState.register) {
-            _goToLogin();
-          } else if (_flowState == AppFlowState.login) {
+          if (_flowState == AppFlowState.login) {
             _enterDashboard();
           }
         },
@@ -176,24 +202,15 @@ class _ShopGenieAppState extends State<ShopGenieApp> {
       case AppFlowState.login:
         return LoginScreen(
           key: const ValueKey('login_screen'),
-          onLoginSuccess: _onLoginSuccess,
-          onGoToRegister: () => _goToRegister(RegisterMode.customer),
           onContinueAsGuest: _enterDashboard,
-        );
-      case AppFlowState.register:
-        return RegisterScreen(
-          key: ValueKey('register_screen_$_registerMode'),
-          mode: _registerMode ?? RegisterMode.customer,
-          onRegisterSuccess: _onRegisterSuccess,
-          onGoToLogin: _goToLogin,
         );
       case AppFlowState.main:
         return MainNavigationScreen(
-          key: const ValueKey('main_navigation_screen'),
+          key: ValueKey('main_navigation_screen_$_sessionVersion'),
           themeMode: _themeMode,
           onThemeModeChanged: _setThemeMode,
           onLogin: _goToLogin,
-          onRegister: () => _goToRegister(RegisterMode.customer),
+          onRegister: _goToLogin,
           onLogout: _enterDashboard,
         );
     }

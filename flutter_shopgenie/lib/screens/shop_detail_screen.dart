@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/customer_action.dart';
 import 'package:flutter/services.dart';
 import '../models/cart_item.dart';
 import '../models/product_item.dart';
@@ -62,6 +63,15 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
         elevation: 0,
         backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
         actions: [
+          IconButton(
+            tooltip: 'Follow shop',
+            icon: const Icon(Icons.favorite_border),
+            onPressed: () => performCustomerAction(context,
+                resource: 'followed-shops',
+                id: widget.store.id,
+                shopId: widget.store.id,
+                tab: 1),
+          ),
           IconButton(
             icon: const Icon(Icons.share_outlined),
             onPressed: () async {
@@ -429,6 +439,15 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                               ],
                             ),
                           ),
+                          IconButton(
+                            tooltip: 'Save product',
+                            icon: const Icon(Icons.bookmark_border),
+                            onPressed: () => performCustomerAction(context,
+                                resource: 'saved-products',
+                                id: p.id,
+                                shopId: widget.store.id,
+                                tab: 1),
+                          ),
                           ElevatedButton(
                             onPressed: p.inStock
                                 ? () {
@@ -439,14 +458,6 @@ class _ShopDetailScreenState extends State<ShopDetailScreen> {
                                         name: p.name,
                                         price: p.price,
                                         emoji: p.emoji,
-                                      ),
-                                    );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                            'Added ${p.name} to Smart Bag!'),
-                                        duration: const Duration(seconds: 1),
-                                        backgroundColor: AppColors.genieTeal,
                                       ),
                                     );
                                   }

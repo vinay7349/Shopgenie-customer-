@@ -7,7 +7,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../models/scan_result.dart';
 import 'api_config.dart';
-import 'token_storage.dart';
+import 'package:image_picker/image_picker.dart';
 
 // ---------------------------------------------------------------------------
 // Error types
@@ -47,10 +47,9 @@ class ScanApiService {
   static const Duration _timeout = Duration(seconds: 60);
 
   // The endpoint under ApiConfig.baseUrl (which already ends with /api).
-  static const String _endpoint = '/products/scan/';
+  static const String _endpoint = '/products/guest-scan/';
 
   // Shared TokenStorage instance — same pattern used elsewhere in the app.
-  static final _tokenStorage = TokenStorage();
 
   /// POST a product image to the backend scan endpoint and return a parsed
   /// [ScanResponse].
@@ -58,6 +57,7 @@ class ScanApiService {
   /// Throws [ScanApiException] on every failure path.
   static Future<ScanResponse> scan({
     required String imagePath,
+    XFile? image,
     double? latitude,
     double? longitude,
     double radiusKm = 5,
@@ -65,24 +65,22 @@ class ScanApiService {
     final uri = Uri.parse('${ApiConfig.baseUrl}$_endpoint');
 
     // Resolve the content type from the file extension.
-    final MediaType contentType = _mediaTypeFor(imagePath);
+    final MediaType contentType = _mediaTypeFor(image?.name ?? imagePath);
 
     // Build the multipart request.
     final request = http.MultipartRequest('POST', uri);
 
     // Authorization header — omit if no token (server will return 401).
-    final token = await _tokenStorage.getAccessToken();
-    if (token != null && token.isNotEmpty) {
-      request.headers['Authorization'] = 'Bearer $token';
-    }
     request.headers['Accept'] = 'application/json';
     // Do NOT set Content-Type — the http package sets it with the boundary.
 
     // Attach the image file.
     request.files.add(
-      await http.MultipartFile.fromPath(
+      http.MultipartFile.fromBytes(
         'image',
-        imagePath,
+        await (image ?? XFile(imagePath)).readAsBytes(),
+        filename:
+            'scan.${contentType.subtype == 'jpeg' ? 'jpg' : contentType.subtype}',
         contentType: contentType,
       ),
     );

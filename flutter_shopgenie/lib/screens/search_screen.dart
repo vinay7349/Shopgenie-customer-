@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/customer_action.dart';
 import '../models/cart_item.dart';
 import '../models/product_item.dart';
 import '../models/store_item.dart';
@@ -12,12 +13,16 @@ class SearchScreen extends StatefulWidget {
   final Function(StoreItem) onSelectStore;
   final Function(CartItem) onAddToCart;
   final ShopApiService? apiService;
+  final String initialQuery;
+  final ValueChanged<String>? onQueryChanged;
 
   const SearchScreen({
     super.key,
     required this.onSelectStore,
     required this.onAddToCart,
     this.apiService,
+    this.initialQuery = '',
+    this.onQueryChanged,
   });
 
   @override
@@ -43,6 +48,8 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _api = widget.apiService ?? ShopApiService();
+    _query = widget.initialQuery;
+    _searchController.text = _query;
     _triggerSearch();
   }
 
@@ -57,6 +64,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _onQueryChanged(String val) {
+    widget.onQueryChanged?.call(val);
     setState(() {
       _query = val;
     });
@@ -287,42 +295,45 @@ class _SearchScreenState extends State<SearchScreen> {
                           style: const TextStyle(
                               fontSize: 11, color: AppColors.genieTeal),
                         ),
-                        trailing: ElevatedButton(
-                          onPressed: p.inStock
-                              ? () {
-                                  widget.onAddToCart(
-                                    CartItem(
-                                      id: p.id,
-                                      storeId: p.storeId,
-                                      name: p.name,
-                                      price: p.price,
-                                      emoji: '🛍️',
-                                    ),
-                                  );
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content:
-                                          Text('Added ${p.name} to Smart Bag!'),
-                                      duration: const Duration(seconds: 1),
-                                      backgroundColor: AppColors.genieTeal,
-                                    ),
-                                  );
-                                }
-                              : null,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.genieTeal,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            minimumSize: Size.zero,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10)),
+                        trailing:
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                              tooltip: 'Save product',
+                              icon: const Icon(Icons.bookmark_border),
+                              onPressed: () => performCustomerAction(context,
+                                  resource: 'saved-products',
+                                  id: p.id,
+                                  query: _query,
+                                  tab: 3)),
+                          ElevatedButton(
+                            onPressed: p.inStock
+                                ? () {
+                                    widget.onAddToCart(
+                                      CartItem(
+                                        id: p.id,
+                                        storeId: p.storeId,
+                                        name: p.name,
+                                        price: p.price,
+                                        emoji: '🛍️',
+                                      ),
+                                    );
+                                  }
+                                : null,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.genieTeal,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: Text(
+                              p.inStock ? 'Add' : 'Out of stock',
+                              style: const TextStyle(fontSize: 11),
+                            ),
                           ),
-                          child: Text(
-                            p.inStock ? 'Add' : 'Out of stock',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ),
+                        ]),
                       ),
                     );
                   }),

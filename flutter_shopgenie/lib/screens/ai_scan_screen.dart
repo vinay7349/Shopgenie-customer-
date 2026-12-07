@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/customer_action.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../features/nearby_shops/services/location_service.dart';
@@ -39,10 +40,10 @@ class AiScanScreen extends StatefulWidget {
 // ---------------------------------------------------------------------------
 
 enum _ScreenState {
-  idle,       // initial "Scan product" prompt
-  analyzing,  // waiting for the API
-  result,     // showing ScanResponse
-  error,      // showing ScanApiException
+  idle, // initial "Scan product" prompt
+  analyzing, // waiting for the API
+  result, // showing ScanResponse
+  error, // showing ScanApiException
 }
 
 class _AiScanScreenState extends State<AiScanScreen> {
@@ -83,7 +84,8 @@ class _AiScanScreenState extends State<AiScanScreen> {
         locationResult.location != null) {
       lat = locationResult.location!.latitude;
       lng = locationResult.location!.longitude;
-    } else if (locationResult.status == LocationAccessStatus.permanentlyDenied) {
+    } else if (locationResult.status ==
+        LocationAccessStatus.permanentlyDenied) {
       locationUnavailable = true;
       locationPermanentlyDenied = true;
     } else {
@@ -103,6 +105,7 @@ class _AiScanScreenState extends State<AiScanScreen> {
     try {
       final response = await ScanApiService.scan(
         imagePath: picked.path,
+        image: picked,
         latitude: lat,
         longitude: lng,
       );
@@ -303,7 +306,8 @@ class _AiScanScreenState extends State<AiScanScreen> {
                 color: isDark ? AppColors.darkSurface : Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
+                  color:
+                      isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
                 ),
               ),
               child: const Text(
@@ -433,8 +437,7 @@ class _AiScanScreenState extends State<AiScanScreen> {
     final String size = product.size as String? ?? '';
     final double price = (product.price as num?)?.toDouble() ?? 0.0;
     final String? imageUrl = product.image as String?;
-    final double confidence =
-        (product.confidence as num?)?.toDouble() ?? 0.0;
+    final double confidence = (product.confidence as num?)?.toDouble() ?? 0.0;
     final int confPct = (confidence * 100).round();
 
     return Container(
@@ -601,8 +604,7 @@ class _AiScanScreenState extends State<AiScanScreen> {
                   if (shop.address.isNotEmpty)
                     Text(
                       shop.address,
-                      style:
-                          const TextStyle(fontSize: 11, color: Colors.grey),
+                      style: const TextStyle(fontSize: 11, color: Colors.grey),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -620,15 +622,15 @@ class _AiScanScreenState extends State<AiScanScreen> {
                       const SizedBox(width: 10),
                       Text(
                         'Stock: ${stock.toStringAsFixed(0)}',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.grey),
+                        style:
+                            const TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                       if (distance.isNotEmpty) ...[
                         const SizedBox(width: 10),
                         Text(
                           distance,
-                          style: const TextStyle(
-                              fontSize: 11, color: Colors.grey),
+                          style:
+                              const TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ],
                     ],
@@ -680,8 +682,7 @@ class _AiScanScreenState extends State<AiScanScreen> {
           const SizedBox(width: 10),
           Text(
             '${s.price.toStringAsFixed(0)} · $confPct%',
-            style:
-                const TextStyle(fontSize: 11, color: Colors.grey),
+            style: const TextStyle(fontSize: 11, color: Colors.grey),
           ),
         ],
       ),
@@ -754,29 +755,36 @@ class _AiScanScreenState extends State<AiScanScreen> {
   // ---- action buttons ----
 
   Widget _addToBagButton(dynamic product) {
-    return SizedBox(
-      width: double.infinity,
-      height: 48,
-      child: ElevatedButton.icon(
-        onPressed: () {
-          // product is a Product from models/product.dart.
-          // SmartBagItem.fromProduct(Product) is defined in smart_bag_item.dart.
-          widget.onProductScanned(SmartBagItem.fromProduct(product));
-          widget.onGoToBag?.call();
-        },
-        icon: const Icon(Icons.shopping_bag_outlined),
-        label: const Text(
-          'Add to Smart Bag',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.genieTeal,
-          foregroundColor: Colors.white,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    return Column(children: [
+      OutlinedButton.icon(
+        icon: const Icon(Icons.bookmark_border),
+        label: const Text('Save product'),
+        onPressed: () => performCustomerAction(context,
+            resource: 'saved-products', id: product.id as String, tab: 2),
+      ),
+      SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: ElevatedButton.icon(
+          onPressed: () {
+            // product is a Product from models/product.dart.
+            // SmartBagItem.fromProduct(Product) is defined in smart_bag_item.dart.
+            widget.onProductScanned(SmartBagItem.fromProduct(product));
+          },
+          icon: const Icon(Icons.shopping_bag_outlined),
+          label: const Text(
+            'Add to Smart Bag',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.genieTeal,
+            foregroundColor: Colors.white,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
         ),
       ),
-    );
+    ]);
   }
 
   Widget _retakeButton() {
@@ -820,4 +828,3 @@ class _AiScanScreenState extends State<AiScanScreen> {
     );
   }
 }
-

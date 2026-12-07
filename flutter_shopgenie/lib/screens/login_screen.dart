@@ -1,301 +1,86 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../providers/auth_provider.dart';
-import '../theme/app_colors.dart';
+import '../services/customer_api.dart';
+import '../widgets/shopgenie_logo.dart';
 
 class LoginScreen extends StatefulWidget {
-  final VoidCallback onLoginSuccess;
-  final VoidCallback onGoToRegister;
-  final VoidCallback onContinueAsGuest;
+  const LoginScreen({super.key, required this.onContinueAsGuest});
 
-  const LoginScreen({
-    super.key,
-    required this.onLoginSuccess,
-    required this.onGoToRegister,
-    required this.onContinueAsGuest,
-  });
+  final VoidCallback onContinueAsGuest;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _obscurePassword = true;
-  bool _isLoading = false;
+  bool _waiting = false;
+  String? _error;
 
-  @override
-  void dispose() {
-    _usernameController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _handleLogin() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() => _isLoading = true);
-
-    final authProvider = context.read<AuthProvider>();
-    final success = await authProvider.login(
-      usernameOrEmail: _usernameController.text.trim(),
-      password: _passwordController.text,
-    );
-
-    if (mounted) {
-      setState(() => _isLoading = false);
-      if (success) {
-        widget.onLoginSuccess();
-      }
+  Future<void> _start() async {
+    setState(() {
+      _waiting = true;
+      _error = null;
+    });
+    try {
+      await CustomerApi().startGoogle();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _waiting = false;
+        _error = error is CustomerApiException
+            ? error.message
+            : 'Google sign-in could not start. Try again.';
+      });
+    } finally {
+      if (mounted && _waiting) setState(() => _waiting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final authProvider = context.watch<AuthProvider>();
-    final error = authProvider.errorMessage;
-
+    final error = _error ?? context.watch<AuthProvider>().errorMessage;
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      appBar: AppBar(),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Logo
-                const GenieLampLogo(size: 80),
-                const SizedBox(height: 24),
-
-                // Title
-                Text(
-                  'Welcome Back',
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 28,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Sign in to discover local shops',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-                const SizedBox(height: 32),
-
-                // Error message
+                const Center(child: ShopGenieLogo()),
+                const SizedBox(height: 20),
+                Text('ShopGenie Customer',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 12),
+                const Text(
+                    'Sign in to keep your personal lists and locations across devices.',
+                    textAlign: TextAlign.center),
                 if (error != null)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: Colors.red.withValues(alpha: 0.3)),
-                    ),
-                    child: Text(
-                      error,
-                      style: const TextStyle(color: Colors.red, fontSize: 13),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-
-                // Login Form
-                Form(
-                  key: _formKey,
-                  child: Column(
-                    children: [
-                      // Username/Email Field
-                      TextFormField(
-                        controller: _usernameController,
-                        decoration: InputDecoration(
-                          labelText: 'Username or Email',
-                          prefixIcon:
-                              const Icon(Icons.person_outline, size: 20),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          filled: true,
-                          fillColor: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.5),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Please enter your username or email';
-                          }
-                          return null;
-                        },
-                        textInputAction: TextInputAction.next,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Password Field
-                      TextFormField(
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_off
-                                  : Icons.visibility,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              setState(
-                                  () => _obscurePassword = !_obscurePassword);
-                            },
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          filled: true,
-                          fillColor: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.5),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please enter your password';
-                          }
-                          if (value.length < 6) {
-                            return 'Password must be at least 6 characters';
-                          }
-                          return null;
-                        },
-                        textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _handleLogin(),
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Login Button
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: _isLoading ? null : _handleLogin,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.genieTeal,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            elevation: 0,
-                          ),
-                          child: _isLoading
-                              ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                        Colors.white),
-                                  ),
-                                )
-                              : const Text(
-                                  'Sign In',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Forgot Password
-                TextButton(
-                  onPressed: () {
-                    // TODO: Implement forgot password
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content: Text('Forgot password coming soon')),
-                    );
-                  },
-                  child: Text(
-                    'Forgot Password?',
-                    style: TextStyle(
-                      color: AppColors.genieTeal,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // Register Link
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      "Don't have an account? ",
-                      style: TextStyle(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: widget.onGoToRegister,
-                      child: Text(
-                        'Sign Up',
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(error,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: AppColors.genieTeal,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                            color: Theme.of(context).colorScheme.error)),
+                  ),
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: _waiting ? null : _start,
+                  child: Text(
+                      _waiting ? 'Opening Google…' : 'Continue with Google'),
                 ),
                 TextButton(
-                  onPressed: widget.onContinueAsGuest,
-                  child: const Text('Continue as guest'),
-                ),
+                    onPressed: widget.onContinueAsGuest,
+                    child: const Text('Continue as Guest')),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class GenieLampLogo extends StatelessWidget {
-  final double size;
-
-  const GenieLampLogo({super.key, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.25),
-        gradient: RadialGradient(
-          colors: [
-            AppColors.genieTeal.withValues(alpha: 0.3),
-            AppColors.sparkAmber.withValues(alpha: 0.1),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: Icon(
-        Icons.auto_awesome_rounded,
-        size: size * 0.55,
-        color: AppColors.genieTeal,
       ),
     );
   }

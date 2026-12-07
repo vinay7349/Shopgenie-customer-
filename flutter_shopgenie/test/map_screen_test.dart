@@ -45,6 +45,34 @@ Widget _buildMapScreen({
 }
 
 void main() {
+  testWidgets('requests location only after the map button and consent',
+      (tester) async {
+    final locationService = _FakeLocationService();
+    await tester.pumpWidget(
+      _buildMapScreen(
+        loadShops: () async => [],
+        locationService: locationService,
+        onSelectShop: (_) {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Find shops near you'), findsNothing);
+
+    await tester.tap(find.byTooltip('Use my current location'));
+    await tester.pumpAndSettle();
+    expect(find.text('Find shops near you'), findsOneWidget);
+    expect(locationService.requests, 0);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(locationService.requests, 0);
+
+    await tester.tap(find.byTooltip('Use my current location'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(locationService.requests, 1);
+  });
+
   testWidgets('lists real shops and opens the selected shop', (tester) async {
     final locationService = _FakeLocationService();
     StoreItem? selectedShop;
@@ -59,10 +87,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Find shops near you'), findsOneWidget);
-    expect(locationService.requests, 0);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
+    expect(find.text('Find shops near you'), findsNothing);
     expect(locationService.requests, 0);
 
     await tester.tap(find.byTooltip('Show list'));
@@ -83,8 +108,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Show list'));
     await tester.pumpAndSettle();
 
@@ -101,8 +124,6 @@ void main() {
         onSelectShop: (_) {},
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Show list'));
     await tester.pumpAndSettle();

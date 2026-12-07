@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
-import '../widgets/genie_lamp_logo.dart';
+import '../widgets/shopgenie_logo.dart';
 
 class SplashScreen extends StatefulWidget {
   final VoidCallback onSplashFinished;
@@ -155,7 +155,7 @@ class _SplashScreenState extends State<SplashScreen>
                         builder: (context, child) {
                           return Transform.scale(
                             scale: _glowAnimation.value,
-                            child: const GenieLampLogo(size: 110),
+                            child: const ShopGenieLogo(size: 110),
                           );
                         },
                       ),

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'notifications_screen.dart';
+import '../widgets/shopgenie_logo.dart';
 import '../models/offer_item.dart';
 import '../models/store_item.dart';
 import '../models/user_role.dart';
@@ -106,65 +108,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.notifications_active_rounded,
-                        color: Color(0xFF2563EB), size: 22),
-                    SizedBox(width: 8),
-                    Text(
-                      'Notifications',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF0F172A)),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Text(
-                'No notifications available.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF334155),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
     );
   }
 
@@ -196,6 +141,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               child: Row(
                 children: [
+                  const ShopGenieLogo(size: 31),
+                  const SizedBox(width: 6),
                   // Left: Location Pill Selector with Blue MapPin matching Multi-Role Deck
                   Expanded(
                     child: InkWell(
@@ -295,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 8),
 
-                  // Right Action 2: Notifications Bell with Red Unread Dot
+                  // Notifications inbox
                   InkWell(
                     onTap: () => _showNotificationsSheet(context),
                     borderRadius: BorderRadius.circular(20),
@@ -320,30 +267,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-                      child: Stack(
-                        children: [
-                          const Center(
-                            child: Icon(
-                              Icons.notifications_none_rounded,
-                              size: 18,
-                              color: Color(0xFF334155),
-                            ),
-                          ),
-                          Positioned(
-                            top: 8,
-                            right: 9,
-                            child: Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEF4444),
-                                shape: BoxShape.circle,
-                                border:
-                                    Border.all(color: Colors.white, width: 1.5),
-                              ),
-                            ),
-                          ),
-                        ],
+                      child: Center(
+                        child: Icon(
+                          Icons.notifications_none_rounded,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.onSurface,
+                          semanticLabel: 'Notifications',
+                        ),
                       ),
                     ),
                   ),

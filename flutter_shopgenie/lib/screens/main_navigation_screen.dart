@@ -1,4 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../features/nearby_shops/services/location_service.dart';
+import '../models/product_item.dart';
+import '../providers/auth_provider.dart';
+import '../services/customer_api.dart';
+import '../services/shop_service.dart';
+import '../widgets/customer_action.dart';
 import '../models/smart_bag_item.dart';
 import '../models/store_item.dart';
 import '../models/user_role.dart';
@@ -45,38 +52,152 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   int get _cartCount => _cartItems.fold(0, (sum, i) => sum + i.quantity);
 
-  void _onAddToCart(SmartBagItem newItem) {
+  final _customerApi = CustomerApi();
+  DeviceLocation? _preferredLocation;
+  bool _bagBusy = false;
+  int _hiddenBagCount = 0;
+  String _restoredSearch = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final auth = context.read<AuthProvider>();
+    final intent = auth.completedIntent;
+    auth.completedIntent = null;
+    final tab = intent?['tab'];
+    _restoredSearch = intent?['query'] as String? ?? '';
+    if (tab is int && tab >= 0 && tab <= 4) _currentTab = tab;
+    if (auth.isAuthenticated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        if (intent != null) {
+          try {
+            await applyCustomerAction(intent);
+            if (mounted) _toast('Saved to your account.');
+            final shopId = intent['shop'];
+            if (shopId is String) {
+              final shop = await ShopService.fetchShopById(shopId);
+              if (mounted) setState(() => _selectedStore = shop);
+            }
+          } catch (_) {
+            if (mounted) _toast('Could not finish saving. Please retry.');
+          }
+        }
+        if (!mounted) return;
+        await _loadCustomerData();
+      });
+    }
+  }
+
+  Future<void> _loadCustomerData() async {
+    await Future.wait([
+      _changeCart(() async {}),
+      _restorePreferredLocation(),
+    ]);
+  }
+
+  Future<void> _restorePreferredLocation() async {
+    try {
+      final response =
+          await _customerApi.request('/locations/?preferred=true') as Map;
+      final locations =
+          (response['results'] as List).cast<Map<String, dynamic>>();
+      final preferred =
+          locations.where((location) => location['preferred'] == true);
+      if (mounted)
+        _setPreferredLocation(preferred.isEmpty ? null : preferred.first);
+    } catch (_) {
+      // Public map browsing remains available.
+    }
+  }
+
+  void _setPreferredLocation(Map<String, dynamic>? row) {
+    if (!mounted) return;
     setState(() {
-      final idx = _cartItems.indexWhere((i) => i.id == newItem.id);
-      if (idx >= 0) {
-        _cartItems[idx].quantity += newItem.quantity;
-      } else {
-        _cartItems.add(newItem);
+      _preferredLocation = row == null
+          ? null
+          : DeviceLocation(
+              latitude: double.parse(row['latitude'].toString()),
+              longitude: double.parse(row['longitude'].toString()),
+            );
+      _currentLocation = row?['address'] as String? ?? 'Location unavailable';
+    });
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _changeCart(Future<void> Function() update) async {
+    final auth = context.read<AuthProvider>();
+    final account = auth.user?.id;
+    if (_bagBusy || account == null || !auth.isAuthenticated) return;
+    _bagBusy = true;
+    try {
+      await update();
+      final data = await _customerApi.request('/shopping-list/') as Map;
+      final rows = (data['items'] as List).cast<Map<String, dynamic>>();
+      if (!mounted || auth.user?.id != account || !auth.isAuthenticated) return;
+      setState(() {
+        _cartItems.clear();
+        _hiddenBagCount = data['hidden_item_count'] as int;
+        for (final row in rows) {
+          final p =
+              ProductItem.fromJson(row['product'] as Map<String, dynamic>);
+          _cartItems.add(SmartBagItem(
+            id: p.id,
+            storeId: p.storeId,
+            storeName: p.storeName,
+            name: p.name,
+            price: p.price,
+            image: p.imageUrl,
+            quantity: row['quantity'] as int,
+          ));
+        }
+      });
+    } catch (error) {
+      if (mounted && auth.user?.id == account) {
+        _toast(error is CustomerApiException
+            ? error.message
+            : 'Could not load your shopping list. Try reopening it.');
       }
+    } finally {
+      _bagBusy = false;
+    }
+  }
+
+  void _onAddToCart(SmartBagItem item) {
+    if (!context.read<AuthProvider>().isAuthenticated) {
+      performCustomerAction(context,
+          resource: 'shopping-list',
+          id: item.id,
+          tab: _currentTab,
+          quantity: item.quantity,
+          query: _currentTab == 3 ? _restoredSearch : null,
+          shopId: _selectedStore?.id);
+      return;
+    }
+    _changeCart(() async {
+      await _customerApi.request('/shopping-list/${item.id}/',
+          method: 'POST', body: {'quantity': item.quantity});
+      if (mounted) _toast('Added to your shopping list.');
     });
   }
 
-  void _incrementCartItem(SmartBagItem item) {
-    setState(() {
-      item.quantity += 1;
-    });
-  }
+  void _incrementCartItem(SmartBagItem item) => _changeCart(() async {
+        await _customerApi.request('/shopping-list/${item.id}/',
+            method: 'POST', body: {'quantity': 1});
+      });
 
-  void _decrementCartItem(SmartBagItem item) {
-    setState(() {
-      if (item.quantity > 1) {
-        item.quantity -= 1;
-      } else {
-        _cartItems.removeWhere((i) => i.id == item.id);
-      }
-    });
-  }
+  void _decrementCartItem(SmartBagItem item) => _changeCart(() async {
+        await _customerApi.request('/shopping-list/${item.id}/',
+            method: 'PATCH');
+      });
 
-  void _clearCart() {
-    setState(() {
-      _cartItems.clear();
-    });
-  }
+  void _clearCart() => _changeCart(() async {
+        await _customerApi.request('/shopping-list/', method: 'DELETE');
+      });
 
   bool get _hasInternalBackState =>
       _selectedStore != null ||
@@ -172,7 +293,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         onThemeModeChanged: widget.onThemeModeChanged,
         onLogin: widget.onLogin,
         onRegister: widget.onRegister,
-        onLogout: widget.onLogout,
+        onPreferredLocation: _setPreferredLocation,
+        onLogout: () {
+          setState(() {
+            _cartItems.clear();
+            _hiddenBagCount = 0;
+            _preferredLocation = null;
+            _currentLocation = 'Location unavailable';
+          });
+          widget.onLogout?.call();
+        },
         onRoleChanged: (role) {
           setState(() {
             _userRole = role;
@@ -245,6 +375,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
       case 1:
         bodyContent = MapScreen(
+          preferredLocation: _preferredLocation,
           currentLocation: _currentLocation,
           onSelectStore: (store) {
             setState(() {
@@ -277,6 +408,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
       case 3:
         bodyContent = SearchScreen(
+          initialQuery: _restoredSearch,
+          onQueryChanged: (query) => _restoredSearch = query,
           onSelectStore: (store) {
             setState(() {
               _selectedStore = store;
@@ -289,8 +422,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         break;
 
       case 4:
+        if (!context.watch<AuthProvider>().isAuthenticated) {
+          bodyContent = Scaffold(
+            appBar: AppBar(title: const Text('Shopping List')),
+            body: Center(
+                child: FilledButton(
+                    onPressed: widget.onLogin,
+                    child: const Text('Continue with Google'))),
+          );
+          break;
+        }
         bodyContent = BagScreen(
           cartItems: _cartItems,
+          hiddenItemCount: _hiddenBagCount,
           onIncrement: _incrementCartItem,
           onDecrement: _decrementCartItem,
           onClearCart: _clearCart,
@@ -312,6 +456,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         currentIndex: _currentTab,
         cartCount: _cartCount,
         onTabSelected: (tab) {
+          if (tab == 4) _changeCart(() async {});
           setState(() {
             _selectedStore = null;
             _activeFeedTab = null;

@@ -5,6 +5,7 @@ import '../widgets/smart_bag_card.dart';
 
 class BagScreen extends StatelessWidget {
   final List<SmartBagItem> cartItems;
+  final int hiddenItemCount;
   final ValueChanged<SmartBagItem> onIncrement;
   final ValueChanged<SmartBagItem> onDecrement;
   final VoidCallback onClearCart;
@@ -13,6 +14,7 @@ class BagScreen extends StatelessWidget {
   const BagScreen({
     super.key,
     required this.cartItems,
+    this.hiddenItemCount = 0,
     required this.onIncrement,
     required this.onDecrement,
     required this.onClearCart,
@@ -22,8 +24,7 @@ class BagScreen extends StatelessWidget {
   double get _estimatedTotal =>
       cartItems.fold(0.0, (sum, item) => sum + item.totalPrice);
 
-  int get _itemCount =>
-      cartItems.fold(0, (sum, item) => sum + item.quantity);
+  int get _itemCount => cartItems.fold(0, (sum, item) => sum + item.quantity);
 
   @override
   Widget build(BuildContext context) {
@@ -31,14 +32,16 @@ class BagScreen extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC),
+      backgroundColor:
+          isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: Row(
           children: [
-            const Icon(Icons.shopping_bag_outlined, color: AppColors.genieTeal, size: 22),
+            const Icon(Icons.shopping_bag_outlined,
+                color: AppColors.genieTeal, size: 22),
             const SizedBox(width: 8),
             Text(
-              'Smart Bag ($_itemCount)',
+              'Shopping List ($_itemCount)',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
             ),
           ],
@@ -46,11 +49,13 @@ class BagScreen extends StatelessWidget {
         elevation: 0,
         backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
         actions: [
-          if (cartItems.isNotEmpty)
+          if (cartItems.isNotEmpty || hiddenItemCount > 0)
             TextButton.icon(
               onPressed: onClearCart,
-              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 16),
-              label: const Text('Clear Bag', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+              icon: const Icon(Icons.delete_outline_rounded,
+                  color: Colors.redAccent, size: 16),
+              label: const Text('Clear list',
+                  style: TextStyle(color: Colors.redAccent, fontSize: 12)),
             ),
         ],
       ),
@@ -58,9 +63,10 @@ class BagScreen extends StatelessWidget {
           ? _buildEmptyState(context)
           : Column(
               children: [
-                // Smart Bag Purpose Ribbon
+                // Shopping List Purpose Ribbon
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   color: AppColors.aiViolet.withValues(alpha: 0.08),
                   child: Row(
                     children: [
@@ -70,12 +76,13 @@ class BagScreen extends StatelessWidget {
                           color: AppColors.aiViolet.withValues(alpha: 0.15),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.aiViolet),
+                        child: const Icon(Icons.info_outline_rounded,
+                            size: 16, color: AppColors.aiViolet),
                       ),
                       const SizedBox(width: 10),
                       const Expanded(
                         child: Text(
-                          'A temporary shopping list that helps customers keep track of products they have discovered while shopping.',
+                          'Your shopping list is saved to your ShopGenie account.',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
@@ -88,7 +95,7 @@ class BagScreen extends StatelessWidget {
                   ),
                 ),
 
-                // Smart Bag Items List
+                // Shopping List Items List
                 Expanded(
                   child: ListView.separated(
                     padding: const EdgeInsets.all(16),
@@ -110,10 +117,13 @@ class BagScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.darkSurface : Colors.white,
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(24)),
                     border: Border(
                       top: BorderSide(
-                        color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : const Color(0xFFE2E8F0),
                         width: 1,
                       ),
                     ),
@@ -139,19 +149,22 @@ class BagScreen extends StatelessWidget {
                               children: [
                                 const Text(
                                   'Estimated Total',
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold),
                                 ),
                                 Text(
                                   '$_itemCount items selected',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.5),
                                   ),
                                 ),
                               ],
                             ),
                             Text(
-                              '₹${_estimatedTotal.toStringAsFixed(0)}',
+                              '₹${_estimatedTotal.toStringAsFixed(2)}',
                               style: const TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
@@ -162,7 +175,7 @@ class BagScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
 
-                        // Action Buttons: Continue Scanning & Clear Bag
+                        // Action Buttons: Continue Scanning & Clear list
                         Row(
                           children: [
                             Expanded(
@@ -171,15 +184,20 @@ class BagScreen extends StatelessWidget {
                                 height: 48,
                                 child: ElevatedButton.icon(
                                   onPressed: onGoToScan,
-                                  icon: const Icon(Icons.auto_awesome, color: Colors.white, size: 18),
+                                  icon: const Icon(Icons.auto_awesome,
+                                      color: Colors.white, size: 18),
                                   label: const Text(
                                     'Continue Scanning',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14),
                                   ),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: AppColors.genieTeal,
                                     foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16)),
                                     elevation: 2,
                                   ),
                                 ),
@@ -190,12 +208,18 @@ class BagScreen extends StatelessWidget {
                               height: 48,
                               child: OutlinedButton.icon(
                                 onPressed: onClearCart,
-                                icon: const Icon(Icons.clear_all_rounded, size: 18),
-                                label: const Text('Clear Bag', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                icon: const Icon(Icons.clear_all_rounded,
+                                    size: 18),
+                                label: const Text('Clear list',
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600)),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.redAccent,
-                                  side: const BorderSide(color: Colors.redAccent),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                  side:
+                                      const BorderSide(color: Colors.redAccent),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16)),
                                 ),
                               ),
                             ),
@@ -232,12 +256,12 @@ class BagScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             const Text(
-              'Your Smart Bag is empty',
+              'Your Shopping List is empty',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             const Text(
-              'A temporary shopping list that helps customers keep track of products they have discovered while shopping.',
+              'Your shopping list is saved to your ShopGenie account.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
@@ -249,8 +273,10 @@ class BagScreen extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.genieTeal,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
               ),
             ),
           ],

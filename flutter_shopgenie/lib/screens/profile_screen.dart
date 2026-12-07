@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import '../widgets/shopgenie_logo.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../models/user_role.dart';
 import '../theme/app_colors.dart';
+import 'notifications_screen.dart';
+import 'edit_customer_profile_screen.dart';
+import 'customer_activity_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final UserRole userRole;
@@ -13,6 +17,7 @@ class ProfileScreen extends StatefulWidget {
   final VoidCallback onRegister;
   final VoidCallback? onBack;
   final VoidCallback? onLogout;
+  final ValueChanged<Map<String, dynamic>?>? onPreferredLocation;
 
   const ProfileScreen({
     super.key,
@@ -24,6 +29,7 @@ class ProfileScreen extends StatefulWidget {
     required this.onRegister,
     this.onBack,
     this.onLogout,
+    this.onPreferredLocation,
   });
 
   @override
@@ -31,161 +37,26 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  void _showEditProfileDialog() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Profile editing is not available from the backend.'),
-      ),
-    );
+  Future<void> _openEditProfile() async {
+    final user = context.read<AuthProvider>().user;
+    if (user == null || !user.profileEditable) return;
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => EditCustomerProfileScreen(user: user),
+    ));
+    if (mounted && saved == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile saved.')),
+      );
+    }
   }
 
-  void _showOrdersDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.receipt_long_rounded, color: Color(0xFF2563EB)),
-            SizedBox(width: 8),
-            Text('My Orders & History',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: const SizedBox(
-          width: double.maxFinite,
-          child: Text('Order history is not available from the backend.'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-        ],
+  void _openActivity(ActivitySection section) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => CustomerActivityScreen(
+        section: section,
+        onPreferredLocation: widget.onPreferredLocation,
       ),
-    );
-  }
-
-  void _showSavedProductsDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.favorite_rounded, color: Color(0xFFE11D48)),
-            SizedBox(width: 8),
-            Text('Saved Products',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: const SizedBox(
-          width: double.maxFinite,
-          child: Text('Saved products are not available from the backend.'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
-        ],
-      ),
-    );
-  }
-
-  void _showFollowedShopsDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.storefront_rounded, color: Color(0xFF059669)),
-            SizedBox(width: 8),
-            Text('My Followed Shops',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: const SizedBox(
-          width: double.maxFinite,
-          child: Text('Followed shops are not available from the backend.'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
-        ],
-      ),
-    );
-  }
-
-  void _showAddressesDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.location_on_rounded, color: Color(0xFFD97706)),
-            SizedBox(width: 8),
-            Text('Delivery Addresses',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: const SizedBox(
-          width: double.maxFinite,
-          child: Text('Saved addresses are not available from the backend.'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-        ],
-      ),
-    );
-  }
-
-  void _showPaymentsDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.credit_card_rounded, color: Color(0xFF4F46E5)),
-            SizedBox(width: 8),
-            Text('Payment Methods',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: const SizedBox(
-          width: double.maxFinite,
-          child: Text('Payment methods are not available from the backend.'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-        ],
-      ),
-    );
-  }
-
-  void _showNotificationsDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.notifications_active_rounded, color: Color(0xFF9333EA)),
-            SizedBox(width: 8),
-            Text('Notifications',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: const Text(
-          'Notification preferences are not available from the backend.',
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
-        ],
-      ),
-    );
+    ));
   }
 
   void _showLogoutDialog() {
@@ -221,18 +92,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final user = context.watch<AuthProvider>().user;
-    final name = user?.username ?? '';
+    final name = user == null
+        ? 'Guest shopper'
+        : (user.fullName.isNotEmpty ? user.fullName : 'ShopGenie customer');
     final email = user?.email ?? '';
-    final initials = user == null
-        ? 'G'
-        : name.trim().isEmpty
-            ? '?'
-            : name
-                .trim()
-                .split(RegExp(r'\s+'))
-                .take(2)
-                .map((part) => part[0].toUpperCase())
-                .join();
 
     return Scaffold(
       backgroundColor:
@@ -246,11 +109,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Center(
             child: Padding(
               padding: EdgeInsets.only(right: 16),
-              child: Text('ShopGenie Customer',
-                  style: TextStyle(
-                      color: Color(0xFF2563EB),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold)),
+              child: Row(
+                children: [
+                  ShopGenieLogo(size: 24),
+                  SizedBox(width: 4),
+                  Text('ShopGenie Customer',
+                      style: TextStyle(
+                          color: Color(0xFF2563EB),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
             ),
           ),
         ],
@@ -332,26 +201,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            CircleAvatar(
-                              radius: 36,
-                              backgroundColor:
-                                  isDark ? AppColors.darkSurface : Colors.white,
-                              child: CircleAvatar(
-                                radius: 32,
-                                backgroundColor: Color(0xFF2563EB),
-                                child: Text(
-                                  initials,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                  ),
-                                ),
-                              ),
+                            const CircleAvatar(
+                              radius: 34,
+                              backgroundColor: Color(0xFFECFDF5),
+                              child: Icon(Icons.person_outline,
+                                  color: Color(0xFF047857), size: 35),
                             ),
-                            if (user != null)
+                            if (user?.profileEditable == true)
                               OutlinedButton.icon(
-                                onPressed: _showEditProfileDialog,
+                                onPressed: _openEditProfile,
                                 icon: const Icon(Icons.edit_outlined, size: 14),
                                 label: const Text('Edit Profile',
                                     style: TextStyle(
@@ -379,7 +237,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              name.isEmpty ? 'Guest shopper' : name,
+                              name,
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 18,
@@ -402,6 +260,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       color: Colors.grey,
                                     ),
                                   ),
+                                ],
+                              ),
+                            ],
+                            if (user != null &&
+                                user.phoneNumber.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(Icons.phone_outlined,
+                                      size: 13, color: Colors.grey),
+                                  const SizedBox(width: 4),
+                                  Text(user.phoneNumber,
+                                      style: const TextStyle(
+                                          fontSize: 11, color: Colors.grey)),
                                 ],
                               ),
                             ],
@@ -436,7 +308,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Sign in or create an account to save your activity across devices.',
+                    'Sign in with Google to save your activity across devices.',
                     style: TextStyle(
                       color:
                           theme.colorScheme.onSurface.withValues(alpha: 0.65),
@@ -444,22 +316,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: widget.onLogin,
-                          child: const Text('Sign In'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: widget.onRegister,
-                          child: const Text('Create Account'),
-                        ),
-                      ),
-                    ],
+                  FilledButton(
+                    onPressed: widget.onLogin,
+                    child: const Text('Continue with Google'),
                   ),
                 ],
               ),
@@ -583,57 +442,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               children: [
                 _buildActionRow(
-                  icon: Icons.receipt_long_rounded,
-                  iconBg: const Color(0xFFEFF6FF),
-                  iconColor: const Color(0xFF2563EB),
-                  title: 'My Orders',
-                  subtitle: 'View your purchases and order history',
-                  onTap: _showOrdersDialog,
-                ),
-                const Divider(height: 1, indent: 64),
-                _buildActionRow(
-                  icon: Icons.favorite_rounded,
-                  iconBg: const Color(0xFFFFF1F2),
-                  iconColor: const Color(0xFFE11D48),
-                  title: 'Saved Products',
-                  subtitle: 'Products you saved from local shops',
-                  onTap: _showSavedProductsDialog,
-                ),
-                const Divider(height: 1, indent: 64),
-                _buildActionRow(
-                  icon: Icons.storefront_rounded,
+                  icon: Icons.bookmark_border_rounded,
                   iconBg: const Color(0xFFECFDF5),
-                  iconColor: const Color(0xFF059669),
-                  title: 'My Shops / Followed Shops',
-                  subtitle: 'Manage shops you follow',
-                  onTap: _showFollowedShopsDialog,
+                  iconColor: const Color(0xFF047857),
+                  title: 'Saved Products',
+                  subtitle: 'Keep track of products from local shops',
+                  onTap: () => _openActivity(ActivitySection.products),
                 ),
-                const Divider(height: 1, indent: 64),
+                Divider(
+                    height: 1,
+                    indent: 64,
+                    endIndent: 16,
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : const Color(0xFFE2E8F0)),
                 _buildActionRow(
-                  icon: Icons.location_on_rounded,
-                  iconBg: const Color(0xFFFEF3C7),
-                  iconColor: const Color(0xFFD97706),
-                  title: 'Addresses',
-                  subtitle: 'Manage your delivery and saved addresses',
-                  onTap: _showAddressesDialog,
+                  icon: Icons.storefront_outlined,
+                  iconBg: const Color(0xFFECFDF5),
+                  iconColor: const Color(0xFF047857),
+                  title: 'Followed Shops',
+                  subtitle: 'Keep your favorite local shops in view',
+                  onTap: () => _openActivity(ActivitySection.shops),
                 ),
-                const Divider(height: 1, indent: 64),
+                Divider(
+                    height: 1,
+                    indent: 64,
+                    endIndent: 16,
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : const Color(0xFFE2E8F0)),
                 _buildActionRow(
-                  icon: Icons.credit_card_rounded,
-                  iconBg: const Color(0xFFEEF2FF),
-                  iconColor: const Color(0xFF4F46E5),
-                  title: 'Payments',
-                  subtitle: 'Manage your payment methods',
-                  onTap: _showPaymentsDialog,
+                  icon: Icons.location_on_outlined,
+                  iconBg: const Color(0xFFECFDF5),
+                  iconColor: const Color(0xFF047857),
+                  title: 'Saved Locations',
+                  subtitle: 'Choose places for nearby shop discovery',
+                  onTap: () => _openActivity(ActivitySection.locations),
                 ),
-                const Divider(height: 1, indent: 64),
+                Divider(
+                    height: 1,
+                    indent: 64,
+                    endIndent: 16,
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : const Color(0xFFE2E8F0)),
                 _buildActionRow(
-                  icon: Icons.notifications_rounded,
-                  iconBg: const Color(0xFFF3E8FF),
-                  iconColor: const Color(0xFF9333EA),
+                  icon: Icons.notifications_none_rounded,
+                  iconBg: const Color(0xFFECFDF5),
+                  iconColor: const Color(0xFF047857),
                   title: 'Notifications',
-                  subtitle: 'Manage your notification preferences',
-                  onTap: _showNotificationsDialog,
+                  subtitle: 'Read updates sent to your account',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => const NotificationsScreen()),
+                  ),
                 ),
               ],
             ),
@@ -761,45 +623,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
     String? badge,
     required VoidCallback onTap,
   }) {
-    return ListTile(
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: iconBg,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Icon(icon, color: iconColor, size: 20),
-      ),
-      title: Text(title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-      subtitle: Text(subtitle,
-          style: const TextStyle(fontSize: 11, color: Colors.grey)),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (badge != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: iconBg,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                badge,
-                style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: iconColor),
-              ),
+    return Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          onTap: onTap,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(14),
             ),
-            const SizedBox(width: 6),
-          ],
-          const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.grey),
-        ],
-      ),
-    );
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          title: Text(title,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          subtitle: Text(subtitle,
+              style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (badge != null) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: iconColor),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              const Icon(Icons.chevron_right_rounded,
+                  size: 20, color: Colors.grey),
+            ],
+          ),
+        ));
   }
 }

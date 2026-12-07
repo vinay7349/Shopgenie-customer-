@@ -3,17 +3,22 @@ import 'package:flutter/foundation.dart';
 import '../models/auth_models.dart';
 import '../services/auth_api_service.dart';
 import '../services/token_storage.dart';
+import '../services/customer_api.dart';
 
 /// Authentication state enumeration.
 enum AuthState {
   /// Initial state before any authentication check.
   initial,
+
   /// Currently performing an authentication operation (login, register, etc.).
   loading,
+
   /// User is authenticated and tokens are valid.
   authenticated,
+
   /// User is not authenticated.
   unauthenticated,
+
   /// An error occurred during authentication.
   error,
 }
@@ -43,6 +48,54 @@ class AuthProvider extends ChangeNotifier {
   // Getters
   AuthState get state => _state;
   AuthUser? get user => _user;
+  Map<String, dynamic>? completedIntent;
+
+  Future<void> initializeCustomer({Uri? callback}) async {
+    _setState(AuthState.loading);
+    final api = CustomerApi(storage: _tokenStorage);
+    try {
+      final data = await api.restore(callback: callback);
+      if (data == null) {
+        _setState(AuthState.unauthenticated);
+        return;
+      }
+      _user = AuthUser.fromJson({...data, 'role': 'CUSTOMER'});
+      completedIntent = await api.takePending();
+      _setState(AuthState.authenticated);
+    } on CustomerApiException catch (error) {
+      _setError(error.message);
+      _setState(AuthState.error);
+    } catch (_) {
+      _setError('Could not restore your Customer session.');
+      _setState(AuthState.error);
+    }
+  }
+
+  Future<void> saveCustomerProfile({
+    required String fullName,
+    required String phoneNumber,
+  }) async {
+    final current = _user;
+    if (!isAuthenticated || current == null) {
+      throw const CustomerApiException(
+          'Sign in again to edit your profile.', 401);
+    }
+    final data = await CustomerApi(storage: _tokenStorage).request(
+      '/session/',
+      method: 'PATCH',
+      body: {'full_name': fullName, 'phone_number': phoneNumber},
+    ) as Map<String, dynamic>;
+    final updated = AuthUser.fromJson({...data, 'role': current.role});
+    if (!isAuthenticated ||
+        _user?.id != current.id ||
+        updated.id != current.id) {
+      throw const CustomerApiException(
+          'Your account changed. Reopen Edit Profile.', 401);
+    }
+    _user = updated;
+    notifyListeners();
+  }
+
   String? get errorMessage => _errorMessage;
   bool get isLoading => _state == AuthState.loading;
   bool get isAuthenticated => _state == AuthState.authenticated;
@@ -246,8 +299,7 @@ class AuthProvider extends ChangeNotifier {
     } catch (error) {
       _setError('Email verification could not be completed: $error');
       return false;
-    }
-    finally {
+    } finally {
       _setOperationInProgress(false);
     }
   }
@@ -281,6 +333,8 @@ class AuthProvider extends ChangeNotifier {
     _setOperationInProgress(true);
     try {
       await _tokenStorage.clearTokens();
+      await _tokenStorage.clearCustomerToken();
+      completedIntent = null;
       _user = null;
       _setState(AuthState.unauthenticated);
     } finally {
@@ -302,7 +356,8 @@ class AuthProvider extends ChangeNotifier {
   void _clearError() {
     _errorMessage = null;
     if (_state == AuthState.error) {
-      _state = _user != null ? AuthState.authenticated : AuthState.unauthenticated;
+      _state =
+          _user != null ? AuthState.authenticated : AuthState.unauthenticated;
     }
   }
 
@@ -313,7 +368,8 @@ class AuthProvider extends ChangeNotifier {
   void _setOperationInProgress(bool inProgress) {
     _isOperationInProgress = inProgress;
     if (!inProgress && _state == AuthState.loading) {
-      _state = _user != null ? AuthState.authenticated : AuthState.unauthenticated;
+      _state =
+          _user != null ? AuthState.authenticated : AuthState.unauthenticated;
     }
     notifyListeners();
   }
