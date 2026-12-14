@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -6,6 +8,10 @@ import 'package:latlong2/latlong.dart';
 import '../features/nearby_shops/services/location_service.dart';
 import '../features/nearby_shops/widgets/shop_map_view.dart';
 import '../models/store_item.dart';
+import '../models/product_item.dart';
+import '../features/nearby_shops/services/shop_routing.dart';
+import '../services/shop_api_service.dart';
+import '../widgets/customer_action.dart';
 import '../services/shop_service.dart';
 import '../theme/app_colors.dart';
 
@@ -16,6 +22,8 @@ class MapScreen extends StatefulWidget {
   final LocationService locationService;
   final DeviceLocation? preferredLocation;
   final Future<List<StoreItem>> Function()? loadShops;
+  final Future<ShopRoute> Function(LatLng, LatLng, TravelMode)? loadRoute;
+  final Future<List<ProductItem>> Function(String)? loadProducts;
 
   const MapScreen({
     super.key,
@@ -24,6 +32,8 @@ class MapScreen extends StatefulWidget {
     required this.onOpenScanner,
     this.locationService = const GeolocatorLocationService(),
     this.loadShops,
+    this.loadRoute,
+    this.loadProducts,
     this.preferredLocation,
   });
 
@@ -31,7 +41,8 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
+class _MapScreenState extends State<MapScreen>
+    with SingleTickerProviderStateMixin {
   static const _shopCacheDuration = Duration(minutes: 2);
   static List<StoreItem>? _cachedShops;
   static DateTime? _shopsCachedAt;
@@ -39,6 +50,9 @@ class _MapScreenState extends State<MapScreen> {
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
   final MapController _mapController = MapController();
+  late final AnimationController _cameraAnimation = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 300));
+  VoidCallback? _cameraFrame;
   List<StoreItem> _shops = const [];
   StoreItem? _selectedShop;
   String _selectedCategory = 'All';
@@ -53,6 +67,26 @@ class _MapScreenState extends State<MapScreen> {
   String _searchQuery = '';
   LocationAccessStatus? _locationStatus;
 
+  final _routing = ShopRouting();
+  TravelMode _mode = TravelMode.drive;
+  ShopRoute? _route;
+  String? _routeError;
+  bool _routingNow = false;
+  int _routeRequest = 0;
+  bool _manualLocation = false;
+  bool _tileError = false;
+  LatLngBounds? _searchBounds;
+  double? _radiusKm;
+  double _zoom = 13;
+  Set<String>? _productShops;
+  bool _searchingProducts = false;
+  int _productRequest = 0;
+  bool _noProductSearch = false;
+
+  LatLng? get _origin => _deviceLocation == null
+      ? null
+      : LatLng(_deviceLocation!.latitude, _deviceLocation!.longitude);
+
   bool get _usesSharedShopCache => widget.loadShops == null;
 
   List<String> get _categories => ShopService.categoriesFor(_shops);
@@ -61,9 +95,22 @@ class _MapScreenState extends State<MapScreen> {
     final query = _searchQuery.trim().toLowerCase();
     final shops = ShopService.filterStores(
       stores: _shops,
-      query: query,
+      query: _productShops == null ? query : '',
       category: _selectedCategory,
     );
+    shops.removeWhere((shop) {
+      if (_productShops != null && !_productShops!.contains(shop.id)) {
+        return true;
+      }
+      if (_searchBounds != null &&
+          (!hasValidCoordinates(shop) ||
+              !_searchBounds!.contains(LatLng(shop.lat!, shop.lng!)))) {
+        return true;
+      }
+      return _radiusKm != null &&
+          _origin != null &&
+          _distanceInMeters(shop) > _radiusKm! * 1000;
+    });
     if (_deviceLocation == null) return shops;
     return [...shops]..sort(
         (a, b) => _distanceInMeters(a).compareTo(_distanceInMeters(b)),
@@ -79,7 +126,7 @@ class _MapScreenState extends State<MapScreen> {
     _deviceLocation = widget.preferredLocation;
     final cachedShops = _cachedShops;
     final cachedAt = _shopsCachedAt;
-    if (cachedShops != null && cachedAt != null) {
+    if (_usesSharedShopCache && cachedShops != null && cachedAt != null) {
       _shops = cachedShops;
       _isShowingCachedShops = true;
       _isLoadingShops = false;
@@ -95,6 +142,7 @@ class _MapScreenState extends State<MapScreen> {
   void didUpdateWidget(covariant MapScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.preferredLocation != widget.preferredLocation) {
+      _clearRoute();
       _deviceLocation = widget.preferredLocation;
       if (_deviceLocation != null && _isMapReady) {
         _mapController.move(
@@ -107,7 +155,9 @@ class _MapScreenState extends State<MapScreen> {
   void dispose() {
     _searchController.dispose();
     _searchFocusNode.dispose();
+    _cameraAnimation.dispose();
     _mapController.dispose();
+    _routing.close();
     super.dispose();
   }
 
@@ -129,6 +179,7 @@ class _MapScreenState extends State<MapScreen> {
         }
         if (_selectedShop != null &&
             !shops.any((shop) => shop.id == _selectedShop!.id)) {
+          _clearRoute();
           _selectedShop = null;
         }
       });
@@ -185,7 +236,12 @@ class _MapScreenState extends State<MapScreen> {
       setState(() {
         _isLoadingLocation = false;
         _locationStatus = result.status;
-        _deviceLocation = result.location;
+        if (result.location != null) {
+          _clearRoute();
+          _searchBounds = null;
+          _deviceLocation = result.location;
+          _manualLocation = false;
+        }
         _locationMessage = _messageForLocationStatus(result.status);
       });
       if (result.location case final location?) {
@@ -196,7 +252,7 @@ class _MapScreenState extends State<MapScreen> {
           );
         }
       }
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _isLoadingLocation = false;
@@ -204,9 +260,6 @@ class _MapScreenState extends State<MapScreen> {
         _locationMessage =
             'Could not get your location. You can still browse shops.';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Location unavailable: $error')),
-      );
     }
   }
 
@@ -250,14 +303,17 @@ class _MapScreenState extends State<MapScreen> {
     if (_deviceLocation != null && hasValidCoordinates(shop)) {
       final meters = _distanceInMeters(shop);
       return meters < 1000
-          ? '${meters.round()} m away'
-          : '${(meters / 1000).toStringAsFixed(1)} km away';
+          ? '${meters.round()} m straight-line'
+          : '${(meters / 1000).toStringAsFixed(1)} km straight-line';
     }
-    return shop.distance.trim();
+    return '';
   }
 
   void _onMapReady() {
-    _isMapReady = true;
+    setState(() {
+      _isMapReady = true;
+      _zoom = _mapController.camera.zoom;
+    });
     final location = _deviceLocation;
     if (location != null) {
       _mapController.move(
@@ -281,26 +337,235 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _selectShop(StoreItem shop) {
-    setState(() => _selectedShop = shop);
+    setState(() {
+      _clearRoute();
+      _selectedShop = shop;
+    });
     if (_isMapReady && hasValidCoordinates(shop)) {
-      _mapController.move(
-        LatLng(shop.lat!, shop.lng!),
-        15,
-      );
+      _animateCamera(LatLng(shop.lat!, shop.lng!), 15);
     }
   }
 
   void _setSearchQuery(String query) {
     setState(() {
       _searchQuery = query;
+      _productRequest++;
+      _searchingProducts = false;
+      _noProductSearch = false;
+      _productShops = null;
       if (_selectedShop != null &&
           !ShopService.filterStores(
             stores: [_selectedShop!],
             query: query,
           ).isNotEmpty) {
+        _clearRoute();
         _selectedShop = null;
       }
     });
+  }
+
+  void _clearRoute() {
+    _routeRequest++;
+    _route = null;
+    _routeError = null;
+    _routingNow = false;
+  }
+
+  Future<void> _showRoute(TravelMode mode) async {
+    final origin = _origin;
+    final shop = _selectedShop;
+    final request = ++_routeRequest;
+    setState(() {
+      _mode = mode;
+      _route = null;
+      _routeError = origin == null
+          ? 'Use your current location or choose a starting point on the map.'
+          : null;
+      _routingNow = origin != null;
+    });
+    if (origin == null || shop == null || !hasValidCoordinates(shop)) return;
+    final destination = LatLng(shop.lat!, shop.lng!);
+    try {
+      final route = await (widget.loadRoute ?? _routing.directions)(
+          origin, destination, mode);
+      if (!mounted || request != _routeRequest) return;
+      setState(() {
+        _route = route;
+        _routingNow = false;
+      });
+      if (_isMapReady) {
+        _cameraAnimation.stop();
+        _mapController.fitCamera(CameraFit.coordinates(
+          coordinates: [
+            origin,
+            destination,
+            ...route.lines.expand((line) => line)
+          ],
+          padding: const EdgeInsets.fromLTRB(36, 80, 72, 190),
+        ));
+      }
+    } on RoutingException catch (error) {
+      if (!mounted || request != _routeRequest) return;
+      setState(() {
+        _routeError = error.message;
+        _routingNow = false;
+      });
+    }
+  }
+
+  Future<void> _findProducts() async {
+    final query = _searchQuery.trim();
+    if (query.isEmpty || _searchingProducts) return;
+    final request = ++_productRequest;
+    setState(() => _searchingProducts = true);
+    final api = ShopApiService();
+    try {
+      final products = await api.searchProducts(query);
+      if (!mounted || request != _productRequest) return;
+      setState(() {
+        _productShops =
+            products.where((p) => p.inStock).map((p) => p.storeId).toSet();
+        _selectedShop = null;
+        _clearRoute();
+      });
+    } catch (_) {
+      if (!mounted || request != _productRequest) return;
+      setState(() => _noProductSearch = true);
+    } finally {
+      api.close();
+      if (mounted && request == _productRequest) {
+        setState(() => _searchingProducts = false);
+      }
+    }
+  }
+
+  void _chooseOrigin(LatLng point) {
+    if (!_manualLocation) return;
+    setState(() {
+      _clearRoute();
+      _searchBounds = null;
+      _deviceLocation =
+          DeviceLocation(latitude: point.latitude, longitude: point.longitude);
+      _manualLocation = false;
+      _locationMessage = null;
+    });
+  }
+
+  Future<void> _openNavigation(StoreItem shop) async {
+    try {
+      if (await launchUrl(
+          shopNavigationUrl(LatLng(shop.lat!, shop.lng!), _mode,
+              origin: _origin),
+          mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {
+      // Use the same message when the platform cannot open an external URL.
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open Google Maps.')),
+      );
+    }
+  }
+
+  void _showDetails(StoreItem shop) {
+    final products =
+        (widget.loadProducts ?? ShopService.fetchProductsForShop)(shop.id);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        minChildSize: .28,
+        initialChildSize: .6,
+        maxChildSize: .9,
+        builder: (_, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+          children: [
+            Text(shop.name, style: Theme.of(context).textTheme.headlineSmall),
+            if (shop.category.isNotEmpty) Text(shop.category),
+            if (shop.address.isNotEmpty) Text(shop.address),
+            if (shop.hours.trim().isNotEmpty) Text('Hours: ${shop.hours}'),
+            if (_displayDistance(shop).isNotEmpty) Text(_displayDistance(shop)),
+            if (_route case final route?) Text(_routeSummary(route)),
+            FutureBuilder<List<ProductItem>>(
+              future: products,
+              builder: (_, snapshot) {
+                if (snapshot.hasError) {
+                  return const Text('Product availability unavailable.');
+                }
+                if (!snapshot.hasData) {
+                  return const Text('Checking product availability?');
+                }
+                final count = snapshot.data!.where((p) => p.inStock).length;
+                return Text('$count listed products in stock');
+              },
+            ),
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(
+                icon: const Icon(Icons.directions_outlined),
+                label: const Text('Directions'),
+                onPressed: () {
+                  Navigator.pop(sheetContext);
+                  _showRoute(_mode);
+                },
+              ),
+              OutlinedButton(
+                onPressed: () => _openNavigation(shop),
+                child: const Text('Start Navigation'),
+              ),
+              OutlinedButton(
+                onPressed: () {
+                  Navigator.pop(sheetContext);
+                  widget.onSelectStore(shop);
+                },
+                child: const Text('View Products'),
+              ),
+              OutlinedButton(
+                onPressed: () => performCustomerAction(sheetContext,
+                    resource: 'followed-shops',
+                    id: shop.id,
+                    shopId: shop.id,
+                    tab: 1),
+                child: const Text('Save Shop'),
+              ),
+              OutlinedButton(
+                onPressed: () async {
+                  final uri = Uri.https('www.google.com', '/maps/search/', {
+                    'api': '1',
+                    'query': '${shop.lat},${shop.lng}',
+                  });
+                  await Clipboard.setData(ClipboardData(text: uri.toString()));
+                  if (sheetContext.mounted) {
+                    ScaffoldMessenger.of(sheetContext).showSnackBar(
+                      const SnackBar(
+                          content: Text('Shop location link copied.')),
+                    );
+                  }
+                },
+                child: const Text('Share Location'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _routeSummary(ShopRoute route) {
+    final distance = route.metres < 1000
+        ? '${route.metres.round()} m'
+        : '${(route.metres / 1000).toStringAsFixed(1)} km';
+    final minutes = (route.seconds / 60).ceil();
+    final duration = minutes < 60
+        ? '$minutes min'
+        : '${minutes ~/ 60} h ${minutes % 60} min';
+    return '$distance by road / about $duration';
   }
 
   @override
@@ -315,9 +580,33 @@ class _MapScreenState extends State<MapScreen> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
+          PopupMenuButton<double>(
+            tooltip: 'Search radius',
+            enabled: _origin != null,
+            onSelected: (radius) => setState(() {
+              _radiusKm = radius == 0 ? null : radius;
+              _selectedShop = null;
+              _clearRoute();
+            }),
+            itemBuilder: (_) => [
+              for (final radius in [0.0, 1.0, 3.0, 5.0, 10.0])
+                CheckedPopupMenuItem(
+                  value: radius,
+                  checked: (_radiusKm ?? 0) == radius,
+                  child: Text(radius == 0
+                      ? 'Any distance'
+                      : 'Within ${radius.toInt()} km'),
+                ),
+            ],
+            icon: const Icon(Icons.tune),
+          ),
           IconButton(
             tooltip: _showList ? 'Show map' : 'Show list',
-            onPressed: () => setState(() => _showList = !_showList),
+            onPressed: () => setState(() {
+              _cameraAnimation.stop();
+              _isMapReady = false;
+              _showList = !_showList;
+            }),
             icon: Icon(_showList ? Icons.map_outlined : Icons.list_rounded),
           ),
         ],
@@ -360,6 +649,21 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
+                if (_searchQuery.trim().isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _searchingProducts ? null : _findProducts,
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: Text(_searchingProducts
+                          ? 'Searching products...'
+                          : _productShops != null
+                              ? 'Showing shops with matching products'
+                              : 'Find shops with this product'),
+                    ),
+                  ),
+                if (_noProductSearch)
+                  const Text('Could not search products. Try again.'),
                 const SizedBox(height: 8),
                 SizedBox(
                   height: 36,
@@ -381,6 +685,7 @@ class _MapScreenState extends State<MapScreen> {
                                   stores: [_selectedShop!],
                                   category: category,
                                 ).isNotEmpty) {
+                              _clearRoute();
                               _selectedShop = null;
                             }
                           });
@@ -441,11 +746,9 @@ class _MapScreenState extends State<MapScreen> {
         : _mappedShops.isNotEmpty
             ? LatLng(_mappedShops.first.lat!, _mappedShops.first.lng!)
             : const LatLng(0, 0);
-    final markers = buildShopMarkers(
-      _filteredShops,
-      onShopSelected: _selectShop,
-    );
-
+    final markers = _buildMarkers();
+    final origin = _origin;
+    final accuracy = _deviceLocation?.accuracyMetres;
     return Stack(
       children: [
         Positioned.fill(
@@ -456,69 +759,304 @@ class _MapScreenState extends State<MapScreen> {
             initialZoom: hasInitialPosition ? 13 : 2,
             markers: markers,
             onMapReady: _onMapReady,
+            onTap: _chooseOrigin,
+            onTileError: () {
+              if (mounted && !_tileError) setState(() => _tileError = true);
+            },
+            onPositionChanged: (camera, gesture) {
+              if (gesture) _cameraAnimation.stop();
+              if (camera.zoom.floor() != _zoom.floor()) {
+                setState(() => _zoom = camera.zoom);
+              }
+            },
+            accuracy: origin != null &&
+                    accuracy != null &&
+                    accuracy.isFinite &&
+                    accuracy > 0
+                ? CircleMarker(
+                    point: origin,
+                    radius: accuracy,
+                    useRadiusInMeter: true,
+                    color: Colors.blue.withValues(alpha: .15),
+                    borderColor: Colors.blue.withValues(alpha: .45),
+                    borderStrokeWidth: 1)
+                : null,
+            route: _route?.lines ?? const [],
+          ),
+        ),
+        Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.search),
+                label: const Text('Search this area'),
+                onPressed: _isMapReady
+                    ? () => setState(() {
+                          _searchBounds = _mapController.camera.visibleBounds;
+                          _selectedShop = null;
+                          _clearRoute();
+                        })
+                    : null,
+              ),
+              if (_searchBounds != null)
+                IconButton.filledTonal(
+                  tooltip: 'Clear area filter',
+                  onPressed: () => setState(() => _searchBounds = null),
+                  icon: const Icon(Icons.close),
+                ),
+            ]),
           ),
         ),
         if (_isLoadingShops)
-          const Positioned(
-            top: 12,
-            left: 16,
-            child: _MapLoadingIndicator(),
+          const Positioned(top: 55, left: 12, child: _MapLoadingIndicator()),
+        if (_manualLocation ||
+            _tileError ||
+            _mappedShops.isEmpty && !_isLoadingShops)
+          Positioned(
+            top: 60,
+            left: 12,
+            right: 64,
+            child: _MapNotice(
+              icon: _manualLocation ? Icons.place_outlined : Icons.info_outline,
+              message: _manualLocation
+                  ? 'Tap the map to choose your starting point.'
+                  : _tileError
+                      ? 'Some map tiles could not load. You can still use the shop list.'
+                      : _filteredShops.isNotEmpty
+                          ? 'These shops do not have map coordinates.'
+                          : 'No nearby shops match your filters.',
+              actionLabel: _manualLocation ? 'Cancel' : 'View list',
+              onAction: () => setState(() {
+                if (_manualLocation) {
+                  _manualLocation = false;
+                } else {
+                  _cameraAnimation.stop();
+                  _isMapReady = false;
+                  _showList = true;
+                }
+              }),
+            ),
           ),
         Positioned(
-          right: 16,
-          bottom: _selectedShop == null ? 24 : 190,
-          child: FloatingActionButton.small(
-            heroTag: 'my-location',
-            tooltip: 'Use my current location',
-            onPressed:
-                _isLoadingLocation ? null : _requestLocationWithRationale,
-            child: _isLoadingLocation
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.my_location_rounded),
+          right: 8,
+          top: 58,
+          child: Material(
+            elevation: 2,
+            borderRadius: BorderRadius.circular(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                  tooltip: 'Zoom in',
+                  onPressed: () => _changeZoom(1),
+                  icon: const Icon(Icons.add)),
+              IconButton(
+                  tooltip: 'Zoom out',
+                  onPressed: () => _changeZoom(-1),
+                  icon: const Icon(Icons.remove)),
+              IconButton(
+                tooltip: 'Use my current location',
+                onPressed:
+                    _isLoadingLocation ? null : _requestLocationWithRationale,
+                icon: _isLoadingLocation
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.my_location),
+              ),
+              IconButton(
+                tooltip: 'Recenter on starting point',
+                onPressed: origin == null
+                    ? null
+                    : () => _mapController.move(origin, 14),
+                icon: const Icon(Icons.center_focus_strong),
+              ),
+              IconButton(
+                tooltip: 'Choose starting point on map',
+                onPressed: () =>
+                    setState(() => _manualLocation = !_manualLocation),
+                icon: const Icon(Icons.add_location_alt_outlined),
+              ),
+            ]),
           ),
         ),
-        if (!_isLoadingShops && _shops.isEmpty && _shopError == null)
-          const Positioned(
-            left: 16,
-            right: 16,
-            top: 72,
-            child: _MapNotice(
-              icon: Icons.store_mall_directory_outlined,
-              message: 'No shops are available yet.',
-            ),
-          ),
-        if (!_isLoadingShops && _shops.isNotEmpty && _mappedShops.isEmpty)
+        if (origin != null && _selectedShop == null)
           Positioned(
-            left: 16,
-            right: 16,
-            top: 72,
-            child: _MapNotice(
-              icon: Icons.location_off_outlined,
-              message:
-                  '${_filteredShops.length} shops found, but none have map coordinates yet.',
-              actionLabel: 'View list',
-              onAction: () => setState(() => _showList = true),
-            ),
+            left: 12,
+            bottom: 26,
+            child: Chip(
+                label: Text(
+                    accuracy != null && accuracy.isFinite && accuracy > 0
+                        ? 'Device accuracy +/-${accuracy.round()} m'
+                        : 'Selected starting point')),
           ),
-        if (_selectedShop != null)
+        if (_selectedShop case final shop?)
           Positioned(
-            left: 16,
-            right: 72,
-            bottom: 16,
-            child: _ShopPreviewCard(
-              shop: _selectedShop!,
-              distance: _displayDistance(_selectedShop!),
-              onClose: () => setState(() => _selectedShop = null),
-              onViewShop: () => widget.onSelectStore(_selectedShop!),
-              onOpenScanner: widget.onOpenScanner,
+            left: 8,
+            right: 8,
+            bottom: 22,
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 3, 8, 7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                          child: Text(shop.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium)),
+                      IconButton(
+                        tooltip: _route == null &&
+                                _routeError == null &&
+                                !_routingNow
+                            ? 'Close shop'
+                            : 'Close route',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() {
+                          if (_route == null &&
+                              _routeError == null &&
+                              !_routingNow) {
+                            _selectedShop = null;
+                          }
+                          _clearRoute();
+                        }),
+                      ),
+                    ]),
+                    if (_route case final route?)
+                      Text('${_routeSummary(route)} / Geoapify')
+                    else if (_displayDistance(shop).isNotEmpty)
+                      Text(_displayDistance(shop)),
+                    if (_routingNow) const LinearProgressIndicator(),
+                    if (_routeError case final error?) Text(error),
+                    Wrap(spacing: 8, children: [
+                      if (_route == null)
+                        FilledButton(
+                          onPressed:
+                              _routingNow ? null : () => _showRoute(_mode),
+                          child: const Text('Directions'),
+                        ),
+                      if (_route != null || _routeError != null || _routingNow)
+                        DropdownButton<TravelMode>(
+                          value: _mode,
+                          onChanged: _routingNow
+                              ? null
+                              : (mode) {
+                                  if (mode != null) _showRoute(mode);
+                                },
+                          items: [
+                            for (final mode in TravelMode.values)
+                              DropdownMenuItem(
+                                  value: mode, child: Text(mode.label))
+                          ],
+                        ),
+                      TextButton(
+                          onPressed: () => _showDetails(shop),
+                          child: const Text('Shop details')),
+                      if (_route != null || _routeError != null)
+                        TextButton(
+                            onPressed: () => _openNavigation(shop),
+                            child: const Text('Start Navigation')),
+                    ]),
+                  ],
+                ),
+              ),
             ),
           ),
       ],
     );
+  }
+
+  void _changeZoom(double delta) {
+    if (!_isMapReady) return;
+    final camera = _mapController.camera;
+    _animateCamera(
+        camera.center, (camera.zoom + delta).clamp(2, 19).toDouble());
+  }
+
+  void _animateCamera(LatLng target, double zoom) {
+    if (!_isMapReady) return;
+    _cameraAnimation.stop();
+    if (_cameraFrame case final previous?) {
+      _cameraAnimation.removeListener(previous);
+    }
+    final camera = _mapController.camera;
+    final latitude = Tween(begin: camera.center.latitude, end: target.latitude);
+    final longitude =
+        Tween(begin: camera.center.longitude, end: target.longitude);
+    final scale = Tween(begin: camera.zoom, end: zoom);
+    void move() {
+      if (!_isMapReady) return;
+      final t = Curves.easeOutCubic.transform(_cameraAnimation.value);
+      _mapController.move(LatLng(latitude.transform(t), longitude.transform(t)),
+          scale.transform(t));
+    }
+
+    _cameraFrame = move;
+    _cameraAnimation.addListener(move);
+    _cameraAnimation.forward(from: 0);
+  }
+
+  List<Marker> _buildMarkers() {
+    final groups = <(int, int), List<StoreItem>>{};
+    final individual = <StoreItem>[];
+    final markers = <Marker>[];
+    final grid = 360 / (1 << _zoom.floor().clamp(2, 19)) / 5;
+    final shops = _mappedShops;
+    for (final shop in shops) {
+      if (shop.id == _selectedShop?.id || shops.length < 15 || _zoom >= 17) {
+        individual.add(shop);
+      } else {
+        groups.putIfAbsent(
+            ((shop.lat! / grid).floor(), (shop.lng! / grid).floor()),
+            () => []).add(shop);
+      }
+    }
+    for (final group in groups.values) {
+      if (group.length == 1) {
+        individual.add(group.single);
+        continue;
+      }
+      final point = LatLng(
+        group.fold<double>(0, (sum, shop) => sum + shop.lat!) / group.length,
+        group.fold<double>(0, (sum, shop) => sum + shop.lng!) / group.length,
+      );
+      markers.add(Marker(
+        point: point,
+        width: 44,
+        height: 44,
+        child: Tooltip(
+          message: '${group.length} shops. Zoom in.',
+          child: FloatingActionButton.small(
+            heroTag: null,
+            onPressed: () =>
+                _mapController.move(point, (_zoom + 2).clamp(2, 19).toDouble()),
+            child: Text('${group.length}'),
+          ),
+        ),
+      ));
+    }
+    markers.addAll(buildShopMarkers(individual,
+        onShopSelected: _selectShop, selectedId: _selectedShop?.id));
+    if (_origin case final origin?) {
+      markers.add(Marker(
+        point: origin,
+        width: 26,
+        height: 26,
+        child: Tooltip(
+          message: _deviceLocation?.accuracyMetres == null
+              ? 'Starting point'
+              : 'Your location',
+          child: const Icon(Icons.circle,
+              size: 20,
+              color: Colors.blue,
+              shadows: [Shadow(color: Colors.white, blurRadius: 4)]),
+        ),
+      ));
+    }
+    return markers;
   }
 
   Widget _buildShopList() {
@@ -534,10 +1072,10 @@ class _MapScreenState extends State<MapScreen> {
       );
     }
 
-    final shops = _filteredShops;
+    final shops = _mappedShops;
     if (shops.isEmpty) {
       return const _ShopListEmptyState(
-        message: 'No shops match your search.',
+        message: 'No shops with map locations match your search.',
       );
     }
 
@@ -682,109 +1220,6 @@ class _MapNotice extends StatelessWidget {
                 child: Text(message, style: const TextStyle(fontSize: 12))),
             if (actionLabel != null)
               TextButton(onPressed: onAction, child: Text(actionLabel!)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ShopPreviewCard extends StatelessWidget {
-  const _ShopPreviewCard({
-    required this.shop,
-    required this.distance,
-    required this.onClose,
-    required this.onViewShop,
-    required this.onOpenScanner,
-  });
-
-  final StoreItem shop;
-  final String distance;
-  final VoidCallback onClose;
-  final VoidCallback onViewShop;
-  final VoidCallback onOpenScanner;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 8,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: AppColors.genieTeal.withValues(alpha: 0.12),
-                  child: Text(shop.emoji, style: const TextStyle(fontSize: 22)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        shop.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        [
-                          if (shop.category.isNotEmpty) shop.category,
-                          if (distance.isNotEmpty) distance,
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Close shop preview',
-                  onPressed: onClose,
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            if (shop.address.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                shop.address,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                if (shop.selfCheckout) ...[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onOpenScanner,
-                      icon: const Icon(Icons.auto_awesome, size: 17),
-                      label: const Text('AI Scan'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onViewShop,
-                    icon: const Icon(Icons.storefront_rounded, size: 18),
-                    label: const Text('View shop'),
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),

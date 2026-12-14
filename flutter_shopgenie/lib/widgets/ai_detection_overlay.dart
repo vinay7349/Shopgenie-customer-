@@ -375,7 +375,6 @@ class AiDetectionOverlay extends StatelessWidget {
         );
 
       case RecognitionStatus.idle:
-      default:
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
@@ -420,7 +419,6 @@ class AiDetectionOverlay extends StatelessWidget {
       case RecognitionStatus.unavailable:
         return Colors.white38;
       case RecognitionStatus.idle:
-      default:
         return Colors.white24;
     }
   }

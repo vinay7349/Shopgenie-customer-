@@ -8,6 +8,7 @@ import '../../../models/store_item.dart';
 List<Marker> buildShopMarkers(
   Iterable<StoreItem> shops, {
   required ValueChanged<StoreItem> onShopSelected,
+  String? selectedId,
 }) {
   return [
     for (final shop in shops)
@@ -22,9 +23,11 @@ List<Marker> buildShopMarkers(
             onTap: () => onShopSelected(shop),
             child: Tooltip(
               message: shop.name,
-              child: const Icon(
+              child: Icon(
                 Icons.location_on,
-                color: Colors.red,
+                color: shop.id == selectedId
+                    ? Colors.blue
+                    : const Color(0xFF086B46),
                 size: 44,
               ),
             ),
@@ -54,6 +57,11 @@ class ShopMapView extends StatelessWidget {
     required this.initialZoom,
     required this.markers,
     required this.onMapReady,
+    this.onTap,
+    this.onPositionChanged,
+    this.onTileError,
+    this.accuracy,
+    this.route = const [],
   });
 
   final MapController controller;
@@ -61,6 +69,11 @@ class ShopMapView extends StatelessWidget {
   final double initialZoom;
   final List<Marker> markers;
   final VoidCallback onMapReady;
+  final ValueChanged<LatLng>? onTap;
+  final void Function(MapCamera, bool)? onPositionChanged;
+  final VoidCallback? onTileError;
+  final CircleMarker? accuracy;
+  final List<List<LatLng>> route;
 
   @override
   Widget build(BuildContext context) {
@@ -70,13 +83,25 @@ class ShopMapView extends StatelessWidget {
         initialCenter: initialTarget,
         initialZoom: initialZoom,
         onMapReady: onMapReady,
+        onTap: (_, point) => onTap?.call(point),
+        onPositionChanged: onPositionChanged,
+        minZoom: 2,
+        maxZoom: 19,
       ),
       children: [
         TileLayer(
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'com.shopgenie',
-          maxZoom: 19,
+          maxNativeZoom: 19,
+          errorTileCallback: (_, __, ___) => onTileError?.call(),
         ),
+        if (accuracy case final circle?) CircleLayer(circles: [circle]),
+        if (route.isNotEmpty)
+          PolylineLayer(polylines: [
+            for (final line in route)
+              Polyline(
+                  points: line, strokeWidth: 5, color: Colors.blue.shade700),
+          ]),
         MarkerLayer(markers: markers),
         Align(
           alignment: Alignment.bottomLeft,

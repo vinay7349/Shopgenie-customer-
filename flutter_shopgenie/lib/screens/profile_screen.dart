@@ -503,12 +503,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 16),
 
           // =========================================================
-          // 3. SUPPORT & INFORMATION
+          // 3. ACCOUNT MANAGEMENT
           // =========================================================
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
-              'SUPPORT & INFORMATION',
+              'ACCOUNT MANAGEMENT',
               style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -527,42 +527,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             child: Column(
               children: [
-                _buildActionRow(
-                  icon: Icons.help_outline_rounded,
-                  iconBg: const Color(0xFFE0F2FE),
-                  iconColor: const Color(0xFF0284C7),
-                  title: 'Help & Support',
-                  subtitle: 'FAQ, AI scanning guides, customer care',
-                  onTap: () {},
-                ),
-                const Divider(height: 1, indent: 64),
-                _buildActionRow(
-                  icon: Icons.info_outline_rounded,
-                  iconBg: const Color(0xFFF1F5F9),
-                  iconColor: const Color(0xFF475569),
-                  title: 'About ShopGenie',
-                  subtitle: 'Hyperlocal retail engine · v1.0.0',
-                  onTap: () {},
-                ),
-                const Divider(height: 1, indent: 64),
-                _buildActionRow(
-                  icon: Icons.lock_outline_rounded,
-                  iconBg: const Color(0xFFECFDF5),
-                  iconColor: const Color(0xFF059669),
-                  title: 'Privacy Policy',
-                  subtitle: 'How we protect and manage your data',
-                  onTap: () {},
-                ),
-                const Divider(height: 1, indent: 64),
-                _buildActionRow(
-                  icon: Icons.description_outlined,
-                  iconBg: const Color(0xFFFEF3C7),
-                  iconColor: const Color(0xFFD97706),
-                  title: 'Terms of Service',
-                  subtitle: 'Rules and conditions for shoppers & stores',
-                  onTap: () {},
-                ),
-                const Divider(height: 1, indent: 64),
                 _buildActionRow(
                   icon: Icons.delete_outline_rounded,
                   iconBg: const Color(0xFFFFF1F2),

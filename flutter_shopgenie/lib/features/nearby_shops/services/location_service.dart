@@ -14,10 +14,12 @@ class DeviceLocation {
   const DeviceLocation({
     required this.latitude,
     required this.longitude,
+    this.accuracyMetres,
   });
 
   final double latitude;
   final double longitude;
+  final double? accuracyMetres;
 }
 
 class LocationResult {
@@ -60,7 +62,7 @@ class GeolocatorLocationService implements LocationService {
     try {
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
+          accuracy: LocationAccuracy.high,
           timeLimit: Duration(seconds: 15),
         ),
       );
@@ -69,6 +71,7 @@ class GeolocatorLocationService implements LocationService {
         location: DeviceLocation(
           latitude: position.latitude,
           longitude: position.longitude,
+          accuracyMetres: position.accuracy,
         ),
       );
     } on LocationServiceDisabledException {

@@ -14,9 +14,11 @@ void main() {
           {'id': '7', 'name': 'Shop', 'category': 'Grocery'});
       expect(item.id, '7');
     });
-    test('parses missing id', () {
-      final item = StoreItem.fromJson({'name': 'Shop', 'category': 'Grocery'});
-      expect(item.id, '');
+    test('rejects shops without a usable id', () {
+      expect(
+        () => StoreItem.fromJson({'name': 'Shop', 'category': 'Grocery'}),
+        throwsFormatException,
+      );
     });
     test('parses numeric rating', () {
       final item = StoreItem.fromJson(
@@ -40,7 +42,7 @@ void main() {
     test('handles null rating', () {
       final item = StoreItem.fromJson(
           {'id': '1', 'name': 'Shop', 'category': 'Grocery'});
-      expect(item.rating, '4.8 \u2605');
+      expect(item.rating, 'N/A');
     });
   });
 

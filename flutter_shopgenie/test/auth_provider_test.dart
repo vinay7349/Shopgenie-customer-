@@ -13,15 +13,24 @@ import 'package:shopgenie/services/token_storage.dart';
 @GenerateMocks([AuthApiService, TokenStorage])
 import 'auth_provider_test.mocks.dart';
 
+class _CustomerTokenStorageMock extends MockTokenStorage {
+  @override
+  Future<void> clearCustomerToken() => super.noSuchMethod(
+        Invocation.method(#clearCustomerToken, []),
+        returnValue: Future<void>.value(),
+      ) as Future<void>;
+}
+
 void main() {
   group('AuthProvider', () {
     late MockAuthApiService mockApiService;
-    late MockTokenStorage mockTokenStorage;
+    late _CustomerTokenStorageMock mockTokenStorage;
     late AuthProvider authProvider;
 
     setUp(() {
       mockApiService = MockAuthApiService();
-      mockTokenStorage = MockTokenStorage();
+      mockTokenStorage = _CustomerTokenStorageMock();
+      when(mockTokenStorage.clearCustomerToken()).thenAnswer((_) async {});
       authProvider = AuthProvider(
         apiService: mockApiService,
         tokenStorage: mockTokenStorage,
@@ -65,42 +74,48 @@ void main() {
 
     group('initialize()', () {
       test('sets unauthenticated when no tokens stored', () async {
-        when(mockTokenStorage.hasTokens()).thenAnswer((_) async => false);
+        when(mockTokenStorage.getAccessToken()).thenAnswer((_) async => null);
 
         await authProvider.initialize();
 
         expect(authProvider.state, AuthState.unauthenticated);
-        verify(mockTokenStorage.hasTokens()).called(1);
+        verify(mockTokenStorage.getAccessToken()).called(1);
       });
 
       test('sets authenticated when tokens exist', () async {
-        when(mockTokenStorage.hasTokens()).thenAnswer((_) async => true);
+        when(mockTokenStorage.getAccessToken())
+            .thenAnswer((_) async => 'access_token');
+        when(mockApiService.fetchCurrentUser('access_token'))
+            .thenAnswer((_) async => createAuthResponse().user);
 
         await authProvider.initialize();
 
         expect(authProvider.state, AuthState.authenticated);
-        verify(mockTokenStorage.hasTokens()).called(1);
+        verify(mockTokenStorage.getAccessToken()).called(1);
       });
 
-      test('sets unauthenticated when hasTokens throws', () async {
-        when(mockTokenStorage.hasTokens())
+      test('reports an error when saved credentials cannot be read', () async {
+        when(mockTokenStorage.getAccessToken())
             .thenThrow(Exception('Storage unavailable'));
 
         await authProvider.initialize();
 
-        expect(authProvider.state, AuthState.unauthenticated);
+        expect(authProvider.state, AuthState.error);
+        expect(authProvider.isAuthenticated, isFalse);
+        expect(authProvider.errorMessage, contains('Unable to restore'));
       });
 
       test('shows loading during initialization', () async {
-        final completer = Completer<bool>();
-        when(mockTokenStorage.hasTokens()).thenAnswer((_) => completer.future);
+        final completer = Completer<String?>();
+        when(mockTokenStorage.getAccessToken())
+            .thenAnswer((_) => completer.future);
 
         final initFuture = authProvider.initialize();
 
         expect(authProvider.state, AuthState.loading);
         expect(authProvider.isLoading, isTrue);
 
-        completer.complete(false);
+        completer.complete(null);
         await initFuture;
 
         expect(authProvider.state, AuthState.unauthenticated);
@@ -117,7 +132,8 @@ void main() {
           username: username,
           email: email,
         );
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenAnswer((_) async => response);
         when(mockTokenStorage.saveTokens(
                 accessToken: anyNamed('accessToken'),
@@ -139,7 +155,8 @@ void main() {
       });
 
       test('returns false and sets error on AuthApiException', () async {
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenThrow(
                 AuthApiException('Invalid credentials', statusCode: 400));
 
@@ -157,7 +174,8 @@ void main() {
       });
 
       test('returns false and sets error on generic exception', () async {
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenThrow(Exception('Network error'));
 
         final result = await authProvider.login(
@@ -170,7 +188,8 @@ void main() {
 
       test('shows operation in progress during login', () async {
         final completer = Completer<AuthResponse>();
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenAnswer((_) => completer.future);
 
         final loginFuture =
@@ -189,7 +208,8 @@ void main() {
 
       test('prevents duplicate submission', () async {
         final completer = Completer<AuthResponse>();
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenAnswer((_) => completer.future);
 
         // Start first call, don't await it yet
@@ -210,7 +230,8 @@ void main() {
       });
 
       test('resets loading state after success', () async {
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenAnswer((_) async => createAuthResponse());
         when(mockTokenStorage.saveTokens(
                 accessToken: anyNamed('accessToken'),
@@ -224,7 +245,8 @@ void main() {
       });
 
       test('resets loading state after failure', () async {
-        when(mockApiService.login(username: username, password: password))
+        when(mockApiService.login(
+                username: username, password: password, role: 'CUSTOMER'))
             .thenThrow(AuthApiException('Invalid credentials'));
 
         await authProvider.login(usernameOrEmail: username, password: password);
@@ -399,7 +421,10 @@ void main() {
     group('logout()', () {
       test('clears tokens and sets unauthenticated', () async {
         // First set up authenticated state
-        when(mockTokenStorage.hasTokens()).thenAnswer((_) async => true);
+        when(mockTokenStorage.getAccessToken())
+            .thenAnswer((_) async => 'access_token');
+        when(mockApiService.fetchCurrentUser('access_token'))
+            .thenAnswer((_) async => createAuthResponse().user);
         await authProvider.initialize();
 
         expect(authProvider.state, AuthState.authenticated);
@@ -412,6 +437,7 @@ void main() {
         expect(authProvider.state, AuthState.unauthenticated);
         expect(authProvider.user, isNull);
         verify(mockTokenStorage.clearTokens()).called(1);
+        verify(mockTokenStorage.clearCustomerToken()).called(1);
       });
 
       test('works even when already unauthenticated', () async {
@@ -422,6 +448,7 @@ void main() {
 
         expect(authProvider.state, AuthState.unauthenticated);
         verify(mockTokenStorage.clearTokens()).called(1);
+        verify(mockTokenStorage.clearCustomerToken()).called(1);
       });
 
       test('shows loading during logout', () async {
@@ -442,7 +469,8 @@ void main() {
 
     group('clearError()', () {
       test('clears error message and resets state', () async {
-        when(mockApiService.login(username: 'u', password: 'p'))
+        when(mockApiService.login(
+                username: 'u', password: 'p', role: 'CUSTOMER'))
             .thenThrow(AuthApiException('Invalid credentials'));
 
         await authProvider.login(usernameOrEmail: 'u', password: 'p');
@@ -459,11 +487,12 @@ void main() {
 
     group('State transitions', () {
       test('initialize -> unauthenticated -> login -> authenticated', () async {
-        when(mockTokenStorage.hasTokens()).thenAnswer((_) async => false);
+        when(mockTokenStorage.getAccessToken()).thenAnswer((_) async => null);
         await authProvider.initialize();
         expect(authProvider.state, AuthState.unauthenticated);
 
-        when(mockApiService.login(username: 'u', password: 'p'))
+        when(mockApiService.login(
+                username: 'u', password: 'p', role: 'CUSTOMER'))
             .thenAnswer((_) async => createAuthResponse());
         when(mockTokenStorage.saveTokens(
                 accessToken: anyNamed('accessToken'),
@@ -476,7 +505,10 @@ void main() {
       });
 
       test('authenticated -> logout -> unauthenticated', () async {
-        when(mockTokenStorage.hasTokens()).thenAnswer((_) async => true);
+        when(mockTokenStorage.getAccessToken())
+            .thenAnswer((_) async => 'access_token');
+        when(mockApiService.fetchCurrentUser('access_token'))
+            .thenAnswer((_) async => createAuthResponse().user);
         await authProvider.initialize();
         expect(authProvider.state, AuthState.authenticated);
 

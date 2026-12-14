@@ -1,10 +1,7 @@
-import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:shopgenie/models/auth_models.dart';
-import 'package:shopgenie/services/token_storage.dart';
 
 /// Mock storage that implements the same interface as FlutterSecureStorage
 /// for testing purposes.
