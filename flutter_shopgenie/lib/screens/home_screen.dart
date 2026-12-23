@@ -1,3 +1,5 @@
+import '../features/nearby_shops/services/location_service.dart';
+import '../services/shopping_location_distance.dart';
 import 'package:flutter/material.dart';
 import 'notifications_screen.dart';
 import '../widgets/shopgenie_logo.dart';
@@ -7,15 +9,15 @@ import '../models/user_role.dart';
 import '../services/shop_api_service.dart';
 import '../services/shop_service.dart';
 import '../theme/app_colors.dart';
-import '../widgets/location_selector_sheet.dart';
 import '../widgets/live_offer_banner.dart';
 import '../widgets/quick_action_cards.dart';
 import '../widgets/store_card.dart';
 
 class HomeScreen extends StatefulWidget {
   final String currentLocation;
+  final DeviceLocation? shoppingLocation;
   final UserRole userRole;
-  final ValueChanged<String> onLocationChanged;
+  final VoidCallback onLocationChanged;
   final ValueChanged<UserRole> onRoleChanged;
   final Function(StoreItem) onSelectStore;
   final VoidCallback onOpenScanner;
@@ -29,6 +31,7 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.currentLocation,
+    this.shoppingLocation,
     required this.userRole,
     required this.onLocationChanged,
     required this.onRoleChanged,
@@ -65,6 +68,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shoppingLocation != widget.shoppingLocation) _loadShops();
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _apiService.close();
@@ -88,12 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           });
         }
-        if (widget.currentLocation == 'Location unavailable') {
-          return stores;
-        }
-        return stores
-            .where((store) => store.address == widget.currentLocation)
-            .toList();
+        return sortByShoppingLocation(stores, widget.shoppingLocation);
       });
     });
   }
@@ -117,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final shortLocation = widget.currentLocation.split(',')[0];
+    final shortLocation = widget.currentLocation;
 
     return Scaffold(
       backgroundColor:
@@ -146,13 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   // Left: Location Pill Selector with Blue MapPin matching Multi-Role Deck
                   Expanded(
                     child: InkWell(
-                      onTap: () {
-                        LocationSelectorSheet.show(
-                          context,
-                          currentLocation: widget.currentLocation,
-                          onLocationSelected: widget.onLocationChanged,
-                        );
-                      },
+                      onTap: widget.onLocationChanged,
                       borderRadius: BorderRadius.circular(24),
                       child: Container(
                         padding: const EdgeInsets.symmetric(

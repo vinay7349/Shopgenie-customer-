@@ -1,16 +1,17 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../features/nearby_shops/services/location_service.dart';
 import '../models/smart_bag_item.dart';
+import '../widgets/bag_budget_sheet.dart';
+import '../widgets/bag_offers_sheet.dart';
+import '../widgets/bag_shop_planner.dart';
 import '../theme/app_colors.dart';
+import '../widgets/quick_action_cards.dart';
 import '../widgets/smart_bag_card.dart';
 
 class BagScreen extends StatelessWidget {
-  final List<SmartBagItem> cartItems;
-  final int hiddenItemCount;
-  final ValueChanged<SmartBagItem> onIncrement;
-  final ValueChanged<SmartBagItem> onDecrement;
-  final VoidCallback onClearCart;
-  final VoidCallback onGoToScan;
-
   const BagScreen({
     super.key,
     required this.cartItems,
@@ -19,266 +20,227 @@ class BagScreen extends StatelessWidget {
     required this.onDecrement,
     required this.onClearCart,
     required this.onGoToScan,
+    required this.onGoToSearch,
+    required this.onRefresh,
+    this.preferredLocation,
   });
 
-  double get _estimatedTotal =>
-      cartItems.fold(0.0, (sum, item) => sum + item.totalPrice);
-
-  int get _itemCount => cartItems.fold(0, (sum, item) => sum + item.quantity);
+  final List<SmartBagItem> cartItems;
+  final int hiddenItemCount;
+  final ValueChanged<SmartBagItem> onIncrement;
+  final ValueChanged<SmartBagItem> onDecrement;
+  final VoidCallback onClearCart;
+  final VoidCallback onGoToScan;
+  final VoidCallback onGoToSearch;
+  final Future<void> Function() onRefresh;
+  final DeviceLocation? preferredLocation;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final groups = <String, List<SmartBagItem>>{};
+    for (final item in cartItems) {
+      groups.putIfAbsent(item.storeId, () => []).add(item);
+    }
+    final count = cartItems.fold(0, (sum, item) => sum + item.quantity);
+    final total = cartItems.fold(0.0, (sum, item) => sum + item.totalPrice);
 
     return Scaffold(
-      backgroundColor:
-          isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: Row(
-          children: [
-            const Icon(Icons.shopping_bag_outlined,
-                color: AppColors.genieTeal, size: 22),
-            const SizedBox(width: 8),
-            Text(
-              'Shopping List ($_itemCount)',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
-        ),
-        elevation: 0,
-        backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+        title: const Text('Smart Bag'),
         actions: [
+          if (cartItems.isNotEmpty &&
+              !kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.android)
+            IconButton(
+              tooltip: 'Share shopping list',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () async {
+                final text = [
+                  'ShopGenie shopping list',
+                  for (final item in cartItems)
+                    '${item.quantity} × ${item.name} (${item.storeName})',
+                  'Estimated total ₹${total.toStringAsFixed(2)}',
+                ].join('\n');
+                try {
+                  await const MethodChannel('shopgenie/customer/share')
+                      .invokeMethod<void>('shareShoppingList', text);
+                } on PlatformException {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Could not open sharing.')),
+                    );
+                  }
+                }
+              },
+            ),
+          IconButton(
+            tooltip: 'Refresh prices and availability',
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh),
+          ),
           if (cartItems.isNotEmpty || hiddenItemCount > 0)
-            TextButton.icon(
-              onPressed: onClearCart,
-              icon: const Icon(Icons.delete_outline_rounded,
-                  color: Colors.redAccent, size: 16),
-              label: const Text('Clear list',
-                  style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+            TextButton(
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (dialog) => AlertDialog(
+                    title: const Text('Clear shopping list?'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialog, false),
+                        child: const Text('Cancel'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dialog, true),
+                        child: const Text('Clear list'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed == true && context.mounted) onClearCart();
+              },
+              child: const Text('Clear list'),
             ),
         ],
       ),
-      body: cartItems.isEmpty
-          ? _buildEmptyState(context)
-          : Column(
-              children: [
-                // Shopping List Purpose Ribbon
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  color: AppColors.aiViolet.withValues(alpha: 0.08),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: AppColors.aiViolet.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.info_outline_rounded,
-                            size: 16, color: AppColors.aiViolet),
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'Your shopping list is saved to your ShopGenie account.',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.aiVioletDark,
-                            height: 1.3,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Shopping List Items List
-                Expanded(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: cartItems.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, idx) {
-                      final item = cartItems[idx];
-                      return SmartBagCard(
-                        item: item,
-                        onIncrement: () => onIncrement(item),
-                        onDecrement: () => onDecrement(item),
-                      );
-                    },
-                  ),
-                ),
-
-                // Estimated Total & Actions Container (NO CHECKOUT / NO PAYMENT)
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkSurface : Colors.white,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(24)),
-                    border: Border(
-                      top: BorderSide(
-                        color: isDark
-                            ? AppColors.darkBorder
-                            : const Color(0xFFE2E8F0),
-                        width: 1,
-                      ),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 12,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Estimated Total Row
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Estimated Total',
-                                  style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                                Text(
-                                  '$_itemCount items selected',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.5),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              '₹${_estimatedTotal.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.genieTeal,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Action Buttons: Continue Scanning & Clear list
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: SizedBox(
-                                height: 48,
-                                child: ElevatedButton.icon(
-                                  onPressed: onGoToScan,
-                                  icon: const Icon(Icons.auto_awesome,
-                                      color: Colors.white, size: 18),
-                                  label: const Text(
-                                    'Continue Scanning',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14),
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.genieTeal,
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(16)),
-                                    elevation: 2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            SizedBox(
-                              height: 48,
-                              child: OutlinedButton.icon(
-                                onPressed: onClearCart,
-                                icon: const Icon(Icons.clear_all_rounded,
-                                    size: 18),
-                                label: const Text('Clear list',
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600)),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.redAccent,
-                                  side:
-                                      const BorderSide(color: Colors.redAccent),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16)),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+      body: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Container(
-              width: 80,
-              height: 80,
+            DecoratedBox(
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.genieTeal.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(18),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    theme.brightness == Brightness.light
+                        ? AppColors.feedBlueBg
+                        : theme.colorScheme.surfaceContainerHighest,
+                    theme.scaffoldBackgroundColor,
+                  ],
+                ),
               ),
-              child: const Icon(
-                Icons.shopping_bag_outlined,
-                size: 40,
-                color: AppColors.genieTeal,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: QuickActionCard(
+                        label: 'Scan & Add',
+                        icon: Icons.auto_awesome,
+                        iconColor: AppColors.aiViolet,
+                        iconBgColor: const Color(0xFFF3E8FF),
+                        onTap: onGoToScan,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: QuickActionCard(
+                        label: 'Search & Add',
+                        icon: Icons.search,
+                        iconColor: AppColors.feedBlue,
+                        iconBgColor: AppColors.feedBlueBg,
+                        onTap: onGoToSearch,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Your Shopping List is empty',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Your shopping list is saved to your ShopGenie account.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: onGoToScan,
-              icon: const Icon(Icons.auto_awesome, size: 18),
-              label: const Text('Scan Products with AI'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.genieTeal,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16)),
+            if (cartItems.isEmpty)
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.shopping_bag_outlined),
+                  title: Text('Your shopping list is empty'),
+                  subtitle:
+                      Text('Scan or search for a product to get started.'),
+                ),
+              )
+            else
+              Card(
+                child: ListTile(
+                  title: const Text('Estimated total'),
+                  subtitle: Text('$count items in ${groups.length} shops'),
+                  trailing: Text(
+                    '₹${total.toStringAsFixed(2)}',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
               ),
-            ),
+            if (cartItems.isNotEmpty)
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.account_balance_wallet_outlined),
+                    label: const Text('Budget planner'),
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      isScrollControlled: true,
+                      constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * .85),
+                      builder: (_) => BagBudgetSheet(items: List.of(cartItems)),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.local_offer_outlined),
+                    label: const Text('In-store offers'),
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      builder: (_) => BagOffersSheet(items: List.of(cartItems)),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.route_outlined),
+                    label: const Text('Shopping optimizer'),
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      isScrollControlled: true,
+                      constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * .85),
+                      builder: (_) => BagShopPlanner(
+                          items: List.of(cartItems),
+                          preferredLocation: preferredLocation),
+                    ),
+                  ),
+                ],
+              ),
+            if (hiddenItemCount > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                    '$hiddenItemCount saved entries are no longer publicly available.'),
+              ),
+            for (final items in groups.values) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                child: Text(
+                  items.first.storeName.isEmpty
+                      ? 'Shop'
+                      : items.first.storeName,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              for (final item in items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SmartBagCard(
+                    item: item,
+                    onIncrement: () => onIncrement(item),
+                    onDecrement: () => onDecrement(item),
+                  ),
+                ),
+            ],
           ],
         ),
       ),

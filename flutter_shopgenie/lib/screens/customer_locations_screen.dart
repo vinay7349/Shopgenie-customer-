@@ -3,13 +3,14 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../features/nearby_shops/services/location_service.dart';
-import '../services/shop_service.dart';
 import '../services/customer_geocoding.dart';
 
 class CustomerLocationEditor extends StatefulWidget {
-  const CustomerLocationEditor({super.key, this.location});
+  const CustomerLocationEditor(
+      {super.key, this.location, this.selectOnly = false});
 
   final Map<String, dynamic>? location;
+  final bool selectOnly;
 
   @override
   State<CustomerLocationEditor> createState() => _CustomerLocationEditorState();
@@ -81,7 +82,8 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
 
   Future<void> _findAddress() async {
     if (!_geocoding.isConfigured) {
-      await _findKnownAddress();
+      setState(() => _message =
+          'Address lookup is unavailable. Place a pin and enter its address.');
       return;
     }
     final query = _address.text.trim();
@@ -117,47 +119,25 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
     }
   }
 
-  Future<void> _findKnownAddress() async {
-    final query = _address.text.trim().toLowerCase();
-    if (query.isEmpty) return;
-    setState(() => _working = true);
+  Future<void> _pickPin(LatLng point) async {
+    setState(() {
+      _pin = point;
+      _address.clear();
+      _working = true;
+      _message = null;
+    });
     try {
-      final shops = await ShopService.fetchShops();
-      if (!mounted) return;
-      final matches = shops
-          .where((s) =>
-              s.lat != null &&
-              s.lng != null &&
-              '${s.name} ${s.address}'.toLowerCase().contains(query))
-          .take(10)
-          .toList();
-      if (matches.isEmpty) {
-        setState(() => _message =
-            'No published shop address matches. Enter your address and select its point on the map.');
-        return;
+      final address = await _geocoding.reverse(point);
+      if (!mounted || _pin != point) return;
+      if (address == null) {
+        setState(() => _message = 'Enter the address for this pin.');
+      } else {
+        _address.text = address.label;
       }
-      final result = await showDialog<int>(
-        context: context,
-        builder: (context) => SimpleDialog(
-            title: const Text('Published shop addresses'),
-            children: [
-              for (var index = 0; index < matches.length; index++)
-                ListTile(
-                    title: Text(matches[index].name),
-                    subtitle: Text(matches[index].address),
-                    onTap: () => Navigator.pop(context, index)),
-            ]),
-      );
-      if (!mounted || result == null) return;
-      final shop = matches[result];
-      _address.text = shop.address;
-      _select(LatLng(shop.lat!, shop.lng!));
-    } catch (_) {
-      if (mounted)
-        setState(() => _message =
-            'Could not search shop addresses. Select a point on the map instead.');
+    } on CustomerGeocodingUnavailable catch (error) {
+      if (mounted && _pin == point) setState(() => _message = error.message);
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted && _pin == point) setState(() => _working = false);
     }
   }
 
@@ -171,6 +151,8 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
     Navigator.pop(context, {
       'kind': _kind,
       'label': _label.text.trim(),
+      if (widget.selectOnly)
+        'short_address': _address.text.split(',').first.trim(),
       'address': _address.text.trim(),
       'latitude': pin.latitude.toStringAsFixed(6),
       'longitude': pin.longitude.toStringAsFixed(6),
@@ -180,34 +162,39 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-            title: Text(widget.location == null
-                ? 'Add saved location'
-                : 'Edit saved location')),
+            title: Text(widget.selectOnly
+                ? 'Choose on map'
+                : widget.location == null
+                    ? 'Add saved location'
+                    : 'Edit saved location')),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
             child: Form(
               key: _form,
               child: ListView(padding: const EdgeInsets.all(16), children: [
-                DropdownButtonFormField<String>(
-                  initialValue: _kind,
-                  decoration: const InputDecoration(labelText: 'Location type'),
-                  items: const [
-                    DropdownMenuItem(value: 'HOME', child: Text('Home')),
-                    DropdownMenuItem(value: 'WORK', child: Text('Work')),
-                    DropdownMenuItem(value: 'CUSTOM', child: Text('Custom')),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => _kind = value);
-                  },
-                ),
-                TextFormField(
-                    controller: _label,
-                    maxLength: 80,
-                    decoration: const InputDecoration(labelText: 'Name'),
-                    validator: (text) => (text ?? '').trim().isEmpty
-                        ? 'Enter a location name.'
-                        : null),
+                if (!widget.selectOnly)
+                  DropdownButtonFormField<String>(
+                    initialValue: _kind,
+                    decoration:
+                        const InputDecoration(labelText: 'Location type'),
+                    items: const [
+                      DropdownMenuItem(value: 'HOME', child: Text('Home')),
+                      DropdownMenuItem(value: 'WORK', child: Text('Work')),
+                      DropdownMenuItem(value: 'CUSTOM', child: Text('Custom')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => _kind = value);
+                    },
+                  ),
+                if (!widget.selectOnly)
+                  TextFormField(
+                      controller: _label,
+                      maxLength: 80,
+                      decoration: const InputDecoration(labelText: 'Name'),
+                      validator: (text) => (text ?? '').trim().isEmpty
+                          ? 'Enter a location name.'
+                          : null),
                 TextFormField(
                     controller: _address,
                     maxLength: 350,
@@ -220,9 +207,7 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
                 Wrap(spacing: 8, children: [
                   OutlinedButton(
                       onPressed: _working ? null : _findAddress,
-                      child: Text(_geocoding.isConfigured
-                          ? 'Search address'
-                          : 'Search shop addresses')),
+                      child: const Text('Search address')),
                   OutlinedButton.icon(
                       onPressed: _working ? null : _useLocation,
                       icon: const Icon(Icons.my_location),
@@ -238,7 +223,7 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
                     options: MapOptions(
                       initialCenter: _pin ?? const LatLng(20.59, 78.96),
                       initialZoom: _pin == null ? 5 : 15,
-                      onTap: (_, point) => setState(() => _pin = point),
+                      onTap: (_, point) => _pickPin(point),
                     ),
                     children: [
                       TileLayer(
@@ -272,7 +257,9 @@ class _CustomerLocationEditorState extends State<CustomerLocationEditor> {
                 const SizedBox(height: 12),
                 FilledButton(
                     onPressed: _working ? null : _save,
-                    child: const Text('Save location')),
+                    child: Text(widget.selectOnly
+                        ? 'Confirm location'
+                        : 'Save location')),
               ]),
             ),
           ),

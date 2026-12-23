@@ -36,23 +36,6 @@ class ApiConfig {
     defaultValue: 'https://api.shopgenie.example.com/api',
   );
 
-  // ---------------------------------------------------------------------------
-  // AI Scan Base URL (Dedicated AI Service on Port 8001)
-  // ---------------------------------------------------------------------------
-  static const String _configuredAiScanHost = String.fromEnvironment(
-    'AI_SCAN_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8001',
-  );
-
-  static String get aiScanBaseUrl {
-    final raw = overrideAiScanBaseUrl ?? _configuredAiScanHost;
-    return raw.trim().replaceAll(RegExp(r'/+$'), '');
-  }
-
-  static String? overrideAiScanBaseUrl;
-  static const String aiScanEndpoint = '/scan';
-  static String aiScanFullUrl(String endpoint) => '$aiScanBaseUrl$endpoint';
-
   /// Active base URL for the current build.
   ///
   /// The default host is for Android emulators. For a physical device, pass
@@ -113,7 +96,8 @@ class ApiConfig {
       return fullUrl(endpoint);
     }
     final params = queryParameters.entries
-        .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+        .map((e) =>
+            '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
         .join('&');
     return '${fullUrl(endpoint)}?$params';
   }

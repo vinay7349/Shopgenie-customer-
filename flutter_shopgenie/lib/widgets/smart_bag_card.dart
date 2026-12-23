@@ -68,6 +68,15 @@ class SmartBagCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall),
+                if (item.stock case final stock?)
+                  Text(
+                    stock <= 0
+                        ? 'Out of stock'
+                        : stock < item.quantity
+                            ? 'Requested quantity exceeds stock'
+                            : 'In stock',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 const SizedBox(height: 3),
                 Row(
                   children: [

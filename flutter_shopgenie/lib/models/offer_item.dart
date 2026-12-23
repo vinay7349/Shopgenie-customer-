@@ -6,6 +6,9 @@ class OfferItem {
   final String discount;
   final String? code;
   final String description;
+  final String terms;
+  final String? banner;
+  final List<String> productIds;
   final String validTill;
   final String category;
 
@@ -17,6 +20,9 @@ class OfferItem {
     required this.discount,
     this.code,
     required this.description,
+    this.terms = "",
+    this.banner,
+    this.productIds = const [],
     required this.validTill,
     required this.category,
   });
@@ -42,10 +48,13 @@ class OfferItem {
     if (parsedDiscount == null) {
       throw const FormatException('Offer discount_value must be numeric.');
     }
-    final discountStr = discountType == 'PERCENTAGE'
-        ? '${parsedDiscount.toStringAsFixed(0)}% OFF'
-        : '₹${parsedDiscount.toStringAsFixed(2)} OFF';
-    final validDate = endDate.contains('T') ? endDate.split('T').first : endDate;
+    final discountStr = parsedDiscount == 0
+        ? 'In-store promotion'
+        : discountType == 'PERCENTAGE'
+            ? '${parsedDiscount.toStringAsFixed(0)}% OFF'
+            : '₹${parsedDiscount.toStringAsFixed(2)} OFF';
+    final validDate =
+        endDate.contains('T') ? endDate.split('T').first : endDate;
 
     return OfferItem(
       id: id,
@@ -55,6 +64,14 @@ class OfferItem {
       discount: discountStr,
       code: json['code']?.toString(),
       description: json['description']?.toString() ?? '',
+      terms: json['terms']?.toString() ?? '',
+      banner: json['banner']?.toString(),
+      productIds: [
+        if (json['applicable_product'] != null)
+          json['applicable_product'].toString(),
+        if (json['products'] case final List products)
+          ...products.map((id) => id.toString()),
+      ],
       validTill: 'Valid till $validDate',
       category: json['scope']?.toString() ?? '',
     );

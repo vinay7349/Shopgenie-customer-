@@ -15,16 +15,13 @@ class QuickActionCards extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
       child: Row(
         children: [
           // 1. Feed Card
           Expanded(
-            child: _buildActionCard(
-              isDark: isDark,
+            child: QuickActionCard(
               label: 'Feed',
               icon: Icons.article_outlined,
               iconColor: const Color(0xFF2563EB),
@@ -36,8 +33,7 @@ class QuickActionCards extends StatelessWidget {
 
           // 2. Offers Card
           Expanded(
-            child: _buildActionCard(
-              isDark: isDark,
+            child: QuickActionCard(
               label: 'Offers',
               icon: Icons.local_offer_outlined,
               iconColor: const Color(0xFF059669),
@@ -49,8 +45,7 @@ class QuickActionCards extends StatelessWidget {
 
           // 3. AI Scan Card
           Expanded(
-            child: _buildActionCard(
-              isDark: isDark,
+            child: QuickActionCard(
               label: 'AI Scan',
               icon: Icons.auto_awesome,
               iconColor: AppColors.aiViolet,
@@ -62,15 +57,27 @@ class QuickActionCards extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildActionCard({
-    required bool isDark,
-    required String label,
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBgColor,
-    required VoidCallback onTap,
-  }) {
+class QuickActionCard extends StatelessWidget {
+  const QuickActionCard({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.iconColor,
+    required this.iconBgColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBgColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),

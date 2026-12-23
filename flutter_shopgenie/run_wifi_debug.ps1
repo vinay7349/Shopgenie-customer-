@@ -26,6 +26,10 @@ catch {
 }
 
 $flutterArgs = @('run', "--dart-define=BASE_URL=$apiUrl")
+$geoapifyConfig = Join-Path $PSScriptRoot 'geoapify.local.json'
+if (Test-Path -LiteralPath $geoapifyConfig -PathType Leaf) {
+    $flutterArgs += "--dart-define-from-file=$geoapifyConfig"
+}
 if ($DeviceId) {
     $flutterArgs += @('-d', $DeviceId)
 }

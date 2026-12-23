@@ -1,200 +1,158 @@
-import 'dart:async' show TimeoutException;
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show SocketException;
 
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/scan_result.dart';
 import 'api_config.dart';
-import 'package:image_picker/image_picker.dart';
 
-// ---------------------------------------------------------------------------
-// Error types
-// ---------------------------------------------------------------------------
-
-enum ScanErrorKind {
-  /// 401 — access token missing or expired.
-  unauthorized,
-
-  /// 400 — image rejected by the backend (too small, wrong format, etc.).
-  invalidImage,
-
-  /// 503 or any unexpected non-200 response.
-  unavailable,
-
-  /// SocketException or TimeoutException — cannot reach the server.
-  network,
-}
+enum ScanErrorKind { invalidImage, unavailable, network, busy }
 
 class ScanApiException implements Exception {
   const ScanApiException({required this.kind, required this.message});
 
   final ScanErrorKind kind;
   final String message;
-
-  @override
-  String toString() => 'ScanApiException(${kind.name}): $message';
 }
-
-// ---------------------------------------------------------------------------
-// ScanApiService
-// ---------------------------------------------------------------------------
 
 class ScanApiService {
   ScanApiService._();
 
-  static const Duration _timeout = Duration(seconds: 60);
+  static const _maxBytes = 5 * 1024 * 1024;
+  static const _timeout = Duration(seconds: 45);
 
-  // The endpoint under ApiConfig.baseUrl (which already ends with /api).
-  static const String _endpoint = '/products/guest-scan/';
-
-  // Shared TokenStorage instance — same pattern used elsewhere in the app.
-
-  /// POST a product image to the backend scan endpoint and return a parsed
-  /// [ScanResponse].
-  ///
-  /// Throws [ScanApiException] on every failure path.
+  /// This public catalog endpoint supports guests and signed-in shoppers.
+  /// Personal actions use CustomerApi and its separate account credential.
   static Future<ScanResponse> scan({
-    required String imagePath,
-    XFile? image,
+    required XFile image,
     double? latitude,
     double? longitude,
     double radiusKm = 5,
   }) async {
-    final uri = Uri.parse('${ApiConfig.baseUrl}$_endpoint');
-
-    // Resolve the content type from the file extension.
-    final MediaType contentType = _mediaTypeFor(image?.name ?? imagePath);
-
-    // Build the multipart request.
-    final request = http.MultipartRequest('POST', uri);
-
-    // Authorization header — omit if no token (server will return 401).
-    request.headers['Accept'] = 'application/json';
-    // Do NOT set Content-Type — the http package sets it with the boundary.
-
-    // Attach the image file.
-    request.files.add(
-      http.MultipartFile.fromBytes(
-        'image',
-        await (image ?? XFile(imagePath)).readAsBytes(),
-        filename:
-            'scan.${contentType.subtype == 'jpeg' ? 'jpg' : contentType.subtype}',
-        contentType: contentType,
-      ),
-    );
-
-    // Optional location fields.
-    if (latitude != null) {
-      request.fields['latitude'] = latitude.toString();
-    }
-    if (longitude != null) {
-      request.fields['longitude'] = longitude.toString();
-    }
-    request.fields['radius_km'] = radiusKm.toString();
-
-    // Send with timeout.
-    http.StreamedResponse streamed;
+    final client = http.Client();
     try {
-      streamed = await request.send().timeout(_timeout);
-    } on SocketException {
-      throw const ScanApiException(
-        kind: ScanErrorKind.network,
-        message: 'Cannot reach the server. Check your connection.',
-      );
+      return await _send(
+        client,
+        image,
+        latitude: latitude,
+        longitude: longitude,
+        radiusKm: radiusKm,
+      ).timeout(_timeout);
     } on TimeoutException {
       throw const ScanApiException(
         kind: ScanErrorKind.network,
-        message: 'The request timed out. Check your connection.',
+        message: 'The scan took too long. Try this image again.',
       );
-    }
-
-    // Read the full response body.
-    final String body;
-    try {
-      body = await streamed.stream.bytesToString();
-    } on Exception {
+    } on http.ClientException {
       throw const ScanApiException(
-        kind: ScanErrorKind.unavailable,
-        message: 'Failed to read the server response.',
+        kind: ScanErrorKind.network,
+        message: 'Cannot reach ShopGenie. Check your connection and retry.',
       );
+    } finally {
+      client.close();
     }
-
-    final int status = streamed.statusCode;
-
-    if (status == 200) {
-      return _parseBody(body);
-    }
-
-    if (status == 401) {
-      throw const ScanApiException(
-        kind: ScanErrorKind.unauthorized,
-        message: 'Your session expired. Please log in again.',
-      );
-    }
-
-    if (status == 400) {
-      final msg = _firstFieldError(body) ??
-          'The image was not accepted. Please try again.';
-      throw ScanApiException(kind: ScanErrorKind.invalidImage, message: msg);
-    }
-
-    if (status == 503) {
-      throw const ScanApiException(
-        kind: ScanErrorKind.unavailable,
-        message: 'Scanning is temporarily unavailable. Try again later.',
-      );
-    }
-
-    // Any other non-200 status.
-    throw ScanApiException(
-      kind: ScanErrorKind.unavailable,
-      message: 'Unexpected server error (HTTP $status).',
-    );
   }
 
-  // ---- helpers ----
-
-  static ScanResponse _parseBody(String body) {
-    Map<String, dynamic> decoded;
+  static Future<ScanResponse> _send(
+    http.Client client,
+    XFile image, {
+    required double? latitude,
+    required double? longitude,
+    required double radiusKm,
+  }) async {
+    final int length;
+    final List<int> bytes;
     try {
-      decoded = jsonDecode(body) as Map<String, dynamic>;
+      length = await image.length();
+      bytes = length > 0 && length <= _maxBytes
+          ? await image.readAsBytes()
+          : const [];
+    } on Exception {
+      throw const ScanApiException(
+        kind: ScanErrorKind.invalidImage,
+        message: 'This photo could not be opened. Capture or choose it again.',
+      );
+    }
+    final format = _imageFormat(bytes);
+    if (length > _maxBytes || bytes.length > _maxBytes || format == null) {
+      throw const ScanApiException(
+        kind: ScanErrorKind.invalidImage,
+        message: 'Choose a JPEG, PNG, or WebP photo under 5 MB.',
+      );
+    }
+
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse(ApiConfig.fullUrl('/products/guest-scan/')),
+    );
+    request.headers['Accept'] = 'application/json';
+    request.files.add(http.MultipartFile.fromBytes(
+      'image',
+      bytes,
+      filename: 'scan.${format == 'jpeg' ? 'jpg' : format}',
+      contentType: MediaType('image', format),
+    ));
+    if (latitude != null && longitude != null) {
+      request.fields['latitude'] = latitude.toString();
+      request.fields['longitude'] = longitude.toString();
+    }
+    request.fields['radius_km'] = radiusKm.toString();
+    final response = await http.Response.fromStream(await client.send(request));
+    switch (response.statusCode) {
+      case 200:
+        return _parse(response.bodyBytes);
+      case 400:
+      case 413:
+      case 415:
+        throw const ScanApiException(
+          kind: ScanErrorKind.invalidImage,
+          message: 'This photo was rejected. Try a clear JPEG, PNG, or WebP.',
+        );
+      case 429:
+        throw const ScanApiException(
+          kind: ScanErrorKind.busy,
+          message: 'Too many scans in a short time. Wait a moment and retry.',
+        );
+      default:
+        throw const ScanApiException(
+          kind: ScanErrorKind.unavailable,
+          message: 'Product scanning is temporarily unavailable. Try again.',
+        );
+    }
+  }
+
+  static ScanResponse _parse(List<int> bytes) {
+    try {
+      final json = jsonDecode(utf8.decode(bytes));
+      if (json is! Map<String, dynamic> || json['found'] is! bool) {
+        throw const FormatException();
+      }
+      final result = ScanResponse.fromJson(json);
+      if (result.found && result.product == null) {
+        throw const FormatException();
+      }
+      return result;
     } on FormatException {
       throw const ScanApiException(
         kind: ScanErrorKind.unavailable,
-        message: 'Could not parse the server response.',
+        message: 'ShopGenie returned an incomplete result. Please retry.',
       );
     }
-    return ScanResponse.fromJson(decoded);
   }
 
-  /// Extract the first human-readable error string from a DRF 400 body.
-  static String? _firstFieldError(String body) {
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic>) {
-        for (final value in decoded.values) {
-          if (value is String && value.isNotEmpty) return value;
-          if (value is List && value.isNotEmpty) {
-            final first = value.first;
-            if (first is String && first.isNotEmpty) return first;
-          }
-        }
-      }
-    } catch (_) {
-      // fall through
+  static String? _imageFormat(List<int> bytes) {
+    if (bytes.length < 12) return null;
+    if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) return 'jpeg';
+    if (bytes[0] == 0x89 &&
+        String.fromCharCodes(bytes.getRange(1, 4)) == 'PNG') {
+      return 'png';
+    }
+    if (String.fromCharCodes(bytes.getRange(0, 4)) == 'RIFF' &&
+        String.fromCharCodes(bytes.getRange(8, 12)) == 'WEBP') {
+      return 'webp';
     }
     return null;
-  }
-
-  /// Map a file path's extension to the correct [MediaType].
-  /// Falls back to image/jpeg — the backend only accepts jpg/png/webp.
-  static MediaType _mediaTypeFor(String path) {
-    final lower = path.toLowerCase();
-    if (lower.endsWith('.png')) return MediaType('image', 'png');
-    if (lower.endsWith('.webp')) return MediaType('image', 'webp');
-    // .jpg and .jpeg both map to image/jpeg (and so does the fallback).
-    return MediaType('image', 'jpeg');
   }
 }

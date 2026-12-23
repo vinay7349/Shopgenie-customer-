@@ -267,6 +267,45 @@ void main() {
       expect(find.text('Retry'), findsOneWidget);
     });
 
+    testWidgets('combines category, stock and sorting and clears filters',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      ShopService.setHttpClientForTesting(MockHttpClient(
+          handler: (_) async => _jsonStreamedResponse({
+                'count': 3,
+                'results': [
+                  _productJson(id: 1, name: 'Zebra tea', price: '3'),
+                  _productJson(
+                      id: 2, name: 'Alpha tea', price: '12', stock: '0'),
+                  _productJson(
+                      id: 3, name: 'Rice', category: 'Pantry', price: '8'),
+                ]
+              }, 200)));
+      await tester.pumpWidget(_buildTestWidget(
+          store: testStore,
+          onBack: () {},
+          onStartScan: () {},
+          onAddToCart: (_) {}));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sort products'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Price: High to Low').last);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Alpha tea')).dy,
+          lessThan(tester.getTopLeft(find.text('Zebra tea')).dy));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Beverages'));
+      await tester.tap(find.widgetWithText(FilterChip, 'In stock'));
+      await tester.pumpAndSettle();
+      expect(find.text('Zebra tea'), findsOneWidget);
+      expect(find.text('Alpha tea'), findsNothing);
+      expect(find.text('Rice'), findsNothing);
+      await tester.tap(find.text('Clear filters'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha tea'), findsOneWidget);
+      expect(find.text('Rice'), findsOneWidget);
+    });
+
     testWidgets('Add to Bag remains functional with live products', (
       WidgetTester tester,
     ) async {

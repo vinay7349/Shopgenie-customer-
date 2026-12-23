@@ -45,13 +45,20 @@ class CustomerApi {
 
   Future<dynamic> request(String path,
       {String method = 'GET', Object? body, bool authenticated = true}) async {
+    return _send('/customer$path', method, body, authenticated);
+  }
+
+  Future<dynamic> shopRequest(String shopPath, {String method = 'GET', Object? body, bool authenticated = false}) =>
+      _send('/shops/$shopPath', method, body, authenticated);
+
+  Future<dynamic> _send(String path, String method, Object? body, bool authenticated) async {
     final token = authenticated ? await _storage.getCustomerToken() : null;
     if (authenticated && (token == null || token.isEmpty)) {
       throw const CustomerApiException(
           'Continue with Google to use this feature.', 401);
     }
     final call =
-        http.Request(method, Uri.parse(ApiConfig.fullUrl('/customer$path')));
+        http.Request(method, Uri.parse(ApiConfig.fullUrl(path)));
     call.headers['Accept'] = 'application/json';
     if (token != null) call.headers['Authorization'] = 'Customer $token';
     if (body != null) {
@@ -66,7 +73,7 @@ class CustomerApi {
           ? null
           : jsonDecode(utf8.decode(response.bodyBytes));
     }
-    if (path == '/session/' &&
+    if (path == '/customer/session/' &&
         method == 'PATCH' &&
         response.statusCode == 400) {
       final errors = jsonDecode(utf8.decode(response.bodyBytes));
@@ -79,6 +86,23 @@ class CustomerApi {
             throw CustomerApiException(messages.first as String, 400);
           }
         }
+      }
+    }
+    if (path == '/customer/session/google/' && response.statusCode == 403) {
+      Object? error;
+      try {
+        error = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        // Use the general authorization message for an unexpected response.
+      }
+      if (error is Map && error['code'] == 'existing_owner_link_required') {
+        throw const CustomerApiException(
+          'Connect your existing account in the ShopGenie Owner App. Choose '
+          'Create Account, continue with the same Google account, and confirm '
+          'your existing Owner password when prompted. Then return here and '
+          'sign in again.',
+          403,
+        );
       }
     }
     final message = switch (response.statusCode) {

@@ -5,11 +5,24 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 class CustomerAddress {
-  const CustomerAddress(this.point, this.label, {this.pincode});
+  const CustomerAddress(this.point, this.label,
+      {this.pincode, this.area, this.city, this.district, this.state});
 
   final LatLng point;
   final String label;
   final String? pincode;
+  final String? area;
+  final String? city;
+  final String? district;
+  final String? state;
+
+  String get shortLabel {
+    final parts = [area, city ?? district ?? state]
+        .whereType<String>()
+        .where((part) => part.isNotEmpty)
+        .toSet();
+    return parts.isEmpty ? label.split(',').first.trim() : parts.join(', ');
+  }
 }
 
 class CustomerGeocoding {
@@ -85,6 +98,11 @@ class CustomerGeocoding {
         addresses.add(CustomerAddress(
           LatLng(lat.toDouble(), lon.toDouble()),
           label.trim(),
+          area: (row['suburb'] ?? row['district'] ?? row['neighbourhood'])
+              ?.toString(),
+          city: (row['city'] ?? row['town'] ?? row['village'])?.toString(),
+          district: (row['county'] ?? row['district'])?.toString(),
+          state: row['state']?.toString(),
           pincode: postcode != null && RegExp(r'^\d{6}$').hasMatch(postcode)
               ? postcode
               : null,

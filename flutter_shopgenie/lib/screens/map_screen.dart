@@ -124,6 +124,7 @@ class _MapScreenState extends State<MapScreen>
   void initState() {
     super.initState();
     _deviceLocation = widget.preferredLocation;
+    _manualLocation = widget.preferredLocation != null;
     final cachedShops = _cachedShops;
     final cachedAt = _shopsCachedAt;
     if (_usesSharedShopCache && cachedShops != null && cachedAt != null) {
@@ -144,6 +145,7 @@ class _MapScreenState extends State<MapScreen>
     if (oldWidget.preferredLocation != widget.preferredLocation) {
       _clearRoute();
       _deviceLocation = widget.preferredLocation;
+      _manualLocation = widget.preferredLocation != null;
       if (_deviceLocation != null && _isMapReady) {
         _mapController.move(
             LatLng(_deviceLocation!.latitude, _deviceLocation!.longitude), 13);

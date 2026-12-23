@@ -12,6 +12,7 @@ class SmartBagItem {
   final String emoji;
   final String? image;
   final double confidence;
+  final double? stock;
   int quantity;
 
   SmartBagItem({
@@ -26,6 +27,7 @@ class SmartBagItem {
     this.emoji = '🛍️',
     this.image,
     this.confidence = 0.95,
+    this.stock,
     this.quantity = 1,
   });
 

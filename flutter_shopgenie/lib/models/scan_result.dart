@@ -32,9 +32,7 @@ class ScanShop {
   factory ScanShop.fromJson(Map<String, dynamic> json) {
     return ScanShop(
       shopId: _parseInt(json['shop_id'] ?? json['shopId']) ?? 0,
-      name: json['shop_name']?.toString() ??
-          json['name']?.toString() ??
-          '',
+      name: json['shop_name']?.toString() ?? json['name']?.toString() ?? '',
       address: json['address']?.toString() ?? '',
       phone: json['phone']?.toString() ?? '',
       price: _parseDouble(json['price'] ?? json['selling_price']) ?? 0.0,
@@ -49,9 +47,8 @@ class ScanShop {
   /// Builds a [StoreItem] from this scan shop so it can be passed to
   /// [onOpenShop] callbacks that expect a [StoreItem].
   StoreItem toStoreItem() {
-    final distanceStr = distanceKm == null
-        ? ''
-        : '${distanceKm!.toStringAsFixed(1)} km';
+    final distanceStr =
+        distanceKm == null ? '' : '${distanceKm!.toStringAsFixed(1)} km';
     return StoreItem.fromJson({
       'id': shopId,
       'name': name,
@@ -136,6 +133,7 @@ class ScanResponse {
   final Product? product;
   final List<ScanShop> shops;
   final List<ScanSuggestion> suggestions;
+  final double? scanTimeMs;
 
   const ScanResponse({
     required this.found,
@@ -145,6 +143,7 @@ class ScanResponse {
     this.product,
     required this.shops,
     required this.suggestions,
+    this.scanTimeMs,
   });
 
   factory ScanResponse.fromJson(Map<String, dynamic> json) {
@@ -168,7 +167,8 @@ class ScanResponse {
       for (final item in rawShops) {
         if (item is Map<String, dynamic>) {
           try {
-            parsedShops.add(ScanShop.fromJson(item));
+            final shop = ScanShop.fromJson(item);
+            if (shop.shopId > 0 && shop.name.isNotEmpty) parsedShops.add(shop);
           } catch (_) {
             // skip malformed entries
           }
@@ -214,7 +214,7 @@ class ScanResponse {
       product: parsedProduct,
       shops: parsedShops,
       suggestions: parsedSuggestions,
+      scanTimeMs: ScanShop._parseDouble(json['scan_time_ms']),
     );
   }
 }
-

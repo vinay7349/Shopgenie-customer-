@@ -1,220 +1,261 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../models/store_item.dart';
-import '../services/shop_api_service.dart';
-import '../theme/app_colors.dart';
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../features/nearby_shops/services/location_service.dart';
+import '../screens/customer_locations_screen.dart';
+import '../services/customer_api.dart';
+import '../services/customer_geocoding.dart';
 
 class LocationSelectorSheet extends StatefulWidget {
-  final String currentLocation;
-  final ValueChanged<String> onLocationSelected;
-
   const LocationSelectorSheet({
     super.key,
-    required this.currentLocation,
-    required this.onLocationSelected,
+    this.selected,
+    required this.authenticated,
+    required this.onManageSaved,
   });
 
-  static Future<void> show(
-    BuildContext context, {
-    required String currentLocation,
-    required ValueChanged<String> onLocationSelected,
-  }) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => LocationSelectorSheet(
-        currentLocation: currentLocation,
-        onLocationSelected: onLocationSelected,
-      ),
-    );
-  }
+  final Map<String, dynamic>? selected;
+  final bool authenticated;
+  final VoidCallback onManageSaved;
 
   @override
   State<LocationSelectorSheet> createState() => _LocationSelectorSheetState();
 }
 
 class _LocationSelectorSheetState extends State<LocationSelectorSheet> {
-  late final ShopApiService _api;
-  late final Future<List<StoreItem>> _shopsFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _api = ShopApiService();
-    _shopsFuture = _api.fetchShops();
-  }
+  final _geocoding = CustomerGeocoding();
+  final _query = TextEditingController();
+  late Map<String, dynamic>? _selected = widget.selected;
+  late final Future<dynamic>? _saved =
+      widget.authenticated ? CustomerApi().request('/locations/') : null;
+  List<CustomerAddress> _results = [];
+  Timer? _debounce;
+  int _request = 0;
+  bool _searching = false;
+  bool _locating = false;
+  bool _permissionUnavailable = false;
+  String? _message;
 
   @override
   void dispose() {
-    _api.close();
+    _debounce?.cancel();
+    _query.dispose();
+    _geocoding.close();
     super.dispose();
+  }
+
+  void _search(String input) {
+    _debounce?.cancel();
+    final request = ++_request;
+    final query = input.trim();
+    setState(() {
+      _results = [];
+      _message = null;
+      _searching = query.length >= 3;
+    });
+    if (query.length < 3) return;
+    _debounce = Timer(const Duration(milliseconds: 550), () async {
+      try {
+        final rows = await _geocoding.search(query);
+        if (!mounted || request != _request) return;
+        setState(() {
+          _results = rows;
+          if (rows.isEmpty) _message = 'No matching addresses found.';
+        });
+      } on CustomerGeocodingUnavailable catch (error) {
+        if (mounted && request == _request) {
+          setState(() => _message = error.message);
+        }
+      } finally {
+        if (mounted && request == _request) setState(() => _searching = false);
+      }
+    });
+  }
+
+  void _select(CustomerAddress address, {LatLng? point}) {
+    final coordinates = point ?? address.point;
+    _debounce?.cancel();
+    _request++;
+    _query.clear();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _selected = {
+        'address': address.label,
+        'short_address': address.shortLabel,
+        'latitude': coordinates.latitude,
+        'longitude': coordinates.longitude,
+        if (address.pincode != null) 'pincode': address.pincode,
+      };
+      _searching = false;
+      _results = [];
+      _message = null;
+    });
+  }
+
+  Future<void> _gps() async {
+    setState(() {
+      _locating = true;
+      _message = null;
+    });
+    try {
+      final result = await const GeolocatorLocationService()
+          .getCurrentLocation()
+          .timeout(const Duration(seconds: 20));
+      if (!mounted) return;
+      final gps = result.location;
+      if (gps == null) {
+        setState(() {
+          _permissionUnavailable =
+              result.status == LocationAccessStatus.denied ||
+                  result.status == LocationAccessStatus.permanentlyDenied;
+          _message = result.status == LocationAccessStatus.serviceDisabled
+              ? 'Turn on device location and try again, or choose an address.'
+              : 'Current location is unavailable. Search or choose on the map.';
+        });
+        return;
+      }
+      final pin = LatLng(gps.latitude, gps.longitude);
+      CustomerAddress? address;
+      try {
+        address = await _geocoding.reverse(pin);
+      } on CustomerGeocodingUnavailable {
+        // The GPS fix can still center the map.
+      }
+      if (!mounted) return;
+      if (address == null) {
+        await _map(initial: {
+          'latitude': pin.latitude,
+          'longitude': pin.longitude,
+          'address': '',
+        });
+      } else {
+        _select(address, point: pin);
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() =>
+            _message = 'Could not get your location. Search or use the map.');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _map({Map<String, dynamic>? initial}) async {
+    final selection = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomerLocationEditor(
+          location: initial ?? _selected,
+          selectOnly: true,
+        ),
+      ),
+    );
+    if (mounted && selection != null) setState(() => _selected = selection);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.only(
-        top: 12,
-        left: 20,
-        right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 28,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Drag handle
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.grey[700] : Colors.grey[300],
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Select Location',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Select an address from the live shop directory',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                ],
-              ),
+    final selected = _selected;
+    return SafeArea(
+      child: Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Row(children: [
+              Expanded(
+                  child: Text('Select Location',
+                      style: Theme.of(context).textTheme.titleLarge)),
               IconButton(
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => Navigator.pop(context),
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close)),
+            ]),
+            TextField(
+              controller: _query,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search area, address or PIN code',
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          Text(
-            'SHOP ADDRESSES',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.8,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+              onChanged: _search,
             ),
-          ),
-          const SizedBox(height: 8),
-
-          FutureBuilder<List<StoreItem>>(
-            future: _shopsFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
-              if (snapshot.hasError) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'Unable to load shop addresses: ${snapshot.error}',
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                );
-              }
-              final shops = snapshot.data ?? const <StoreItem>[];
-              final addresses = shops
-                  .where((shop) => shop.address.trim().isNotEmpty)
-                  .toList();
-              if (addresses.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('No shop addresses are available yet.'),
-                );
-              }
-              return ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 280),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: addresses.length,
-                  itemBuilder: (context, index) {
-                    final shop = addresses[index];
-                    final isSelected = shop.address == widget.currentLocation;
-                    return InkWell(
-                      onTap: () {
-                        widget.onLocationSelected(shop.address);
-                        Navigator.pop(context);
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.location_on_outlined,
-                              size: 20,
-                              color: isSelected
-                                  ? AppColors.genieTeal
-                                  : Colors.grey,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                shop.address,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: isSelected
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  color: isSelected
-                                      ? AppColors.genieTeal
-                                      : theme.colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                            if (isSelected)
-                              const Icon(
-                                Icons.check_circle_rounded,
-                                color: AppColors.genieTeal,
-                                size: 20,
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+            if (_searching || _locating) const LinearProgressIndicator(),
+            for (final address in _results)
+              ListTile(
+                leading: const Icon(Icons.place_outlined),
+                title: Text(address.label),
+                onTap: () => _select(address),
+              ),
+            ListTile(
+              leading: const Icon(Icons.my_location),
+              title: const Text('Use current location'),
+              onTap: _locating || _permissionUnavailable ? null : _gps,
+              trailing: _permissionUnavailable
+                  ? TextButton(
+                      onPressed: () =>
+                          const GeolocatorLocationService().openAppSettings(),
+                      child: const Text('Settings'),
+                    )
+                  : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('Choose on map'),
+              onTap: _locating ? null : () => _map(),
+            ),
+            if (_message != null) Text(_message!),
+            if (selected != null)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.check_circle_outline),
+                  title: const Text('Selected location'),
+                  subtitle: Text(selected['address'].toString()),
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            if (_saved != null)
+              FutureBuilder(
+                future: _saved,
+                builder: (_, snapshot) {
+                  final data = snapshot.data;
+                  final rows = data is Map ? data['results'] : null;
+                  return Column(
+                    children: [
+                      if (rows is List)
+                        for (final row
+                            in rows.whereType<Map<String, dynamic>>())
+                          ListTile(
+                            leading: const Icon(Icons.bookmark_outline),
+                            title: Text(row['label'].toString()),
+                            subtitle: Text(row['address'].toString()),
+                            onTap: () => setState(() => _selected = row),
+                          ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          widget.onManageSaved();
+                        },
+                        icon: const Icon(Icons.add_location_alt_outlined),
+                        label: const Text('Add or manage saved locations'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: selected == null || _locating
+                  ? null
+                  : () => Navigator.pop(context, selected),
+              child: const Text('Confirm Location'),
+            ),
+            if (_geocoding.isConfigured)
+              const Center(child: Text('Address data by Geoapify')),
+          ],
+        ),
       ),
     );
   }

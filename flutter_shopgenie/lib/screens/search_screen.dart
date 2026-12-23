@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../features/nearby_shops/services/location_service.dart';
+import '../services/shopping_location_distance.dart';
 import 'package:flutter/material.dart';
 import '../widgets/customer_action.dart';
 import '../models/cart_item.dart';
@@ -14,6 +16,7 @@ class SearchScreen extends StatefulWidget {
   final Function(CartItem) onAddToCart;
   final ShopApiService? apiService;
   final String initialQuery;
+  final DeviceLocation? shoppingLocation;
   final ValueChanged<String>? onQueryChanged;
 
   const SearchScreen({
@@ -22,6 +25,7 @@ class SearchScreen extends StatefulWidget {
     required this.onAddToCart,
     this.apiService,
     this.initialQuery = '',
+    this.shoppingLocation,
     this.onQueryChanged,
   });
 
@@ -96,7 +100,8 @@ class _SearchScreenState extends State<SearchScreen> {
 
       if (mounted) {
         setState(() {
-          _apiStores = futures[0] as List<StoreItem>;
+          _apiStores = sortByShoppingLocation(
+              futures[0] as List<StoreItem>, widget.shoppingLocation);
           _apiProducts = futures[1] as List<ProductItem>;
           _searchError = null;
           _isSearching = false;

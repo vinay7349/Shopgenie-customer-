@@ -1,3 +1,4 @@
+import '../widgets/bag_quantity_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -145,7 +146,8 @@ class _CustomerActivityScreenState extends State<CustomerActivityScreen> {
                     'price_changes': 'Saved product price changes',
                     'availability_updates': 'Saved product availability',
                     'followed_shop_updates': 'Updates from followed shops',
-                    'platform_announcements': 'Important platform announcements',
+                    'platform_announcements':
+                        'Important platform announcements',
                   };
                   return ListView(children: [
                     for (final item in choices.entries)
@@ -291,6 +293,30 @@ Widget _productTile(ProductItem product, {VoidCallback? remove}) => Builder(
                   Text('₹${product.price.toStringAsFixed(2)}'),
                   Text(product.inStock ? 'In stock' : 'Out of stock'),
                   if (product.description.isNotEmpty) Text(product.description),
+                  if (product.inStock)
+                    FilledButton.icon(
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      label: const Text('Add to Smart Bag'),
+                      onPressed: () async {
+                        final saved = await showBagQuantity(
+                          context,
+                          productId: product.id,
+                          onAdd: (quantity) async {
+                            await CustomerApi().request(
+                              '/shopping-list/${product.id}/',
+                              method: 'POST',
+                              body: {'quantity': quantity},
+                            );
+                            return true;
+                          },
+                        );
+                        if (!context.mounted || saved != true) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Added to your Smart Bag.')),
+                        );
+                      },
+                    ),
                 ]),
               ),
             )),
